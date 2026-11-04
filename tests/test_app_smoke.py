@@ -3,10 +3,15 @@
 Real GTK4 isn't installable in this sandbox, but ChessWindow's input handling,
 hit-testing and move plumbing are plain Python.  We stub Gtk/Gdk/Gio/GLib so the
 module imports and we can drive clicks exactly as the GUI would.
+
+The stubs are installed with ``unittest.mock.patch.dict(sys.modules, ...)``
+rather than by assigning into ``sys.modules`` directly: the swap is then
+explicit, reversible (``_STUB_PATCH.stop()``) and leaves no module behind.
 """
 import os
 import sys
 import types
+import unittest.mock as mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -28,7 +33,8 @@ class _AppWindow(_Mock):
     pass
 
 
-def _install_stub():
+def _stub_modules():
+    """Build the stub modules; callers install them via mock.patch.dict."""
     gi = types.ModuleType("gi")
     gi.require_version = lambda *a, **k: None
     repo = types.ModuleType("gi.repository")
@@ -71,21 +77,23 @@ def _install_stub():
     cairo.RadialGradient = _Mock
     cairo.LINE_JOIN_ROUND = 1
     cairo.LINE_CAP_ROUND = 1
-    sys.modules["cairo"] = cairo
 
     repo.Gtk, repo.Gdk, repo.Gio, repo.GLib = gtk, gdk, gio, glib
     repo.Pango, repo.PangoCairo = pango, pangocairo
     gi.repository = repo
-    sys.modules.update({
+    stubs = {
+        "cairo": cairo,
         "gi": gi, "gi.repository": repo, "gi.repository.Gtk": gtk,
         "gi.repository.Gdk": gdk, "gi.repository.Gio": gio,
         "gi.repository.GLib": glib, "gi.repository.Pango": pango,
         "gi.repository.PangoCairo": pangocairo,
-    })
-    return repo
+    }
+    return repo, stubs
 
 
-REPO = _install_stub()
+REPO, _STUB_MODULES = _stub_modules()
+_STUB_PATCH = mock.patch.dict(sys.modules, _STUB_MODULES)
+_STUB_PATCH.start()
 
 from chess_app.app import ChessWindow                      # noqa: E402
 from chess_app.chesslib import sq_index                     # noqa: E402
@@ -243,6 +251,8 @@ win.game.view.hover_sq = -1
 win._on_motion(None, 500, 400)
 check("hover repaints again afterwards", win.area.draws > before)
 
+
+_STUB_PATCH.stop()   # remove the stubs again; nothing is left behind
 
 print("\nFAILURES:", len(fails))
 sys.exit(1 if fails else 0)

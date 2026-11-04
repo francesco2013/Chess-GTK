@@ -3,15 +3,15 @@ import { fromFen } from "./chess.js";
 import { chooseMove } from "./ai.js";
 
 self.onmessage = (ev) => {
-  const { fen, level, token } = ev.data;
+  const { fen, level, searchId } = ev.data;
   let move = null, stats = null;
   try {
     const result = chooseMove(fromFen(fen), level);
     move = result.move;
     stats = result.stats;
   } catch (err) {
-    self.postMessage({ move: null, token, error: String(err) });
+    self.postMessage({ move: null, searchId, error: String(err) });
     return;
   }
-  self.postMessage({ move, token, stats });
+  self.postMessage({ move, searchId, stats });
 };

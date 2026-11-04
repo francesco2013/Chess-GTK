@@ -54,7 +54,7 @@ scale, so HiDPI stays crisp; all caches are bounded and cleared on close.
 **Option 1 — the .deb** (double-click, or one command):
 
 ```bash
-sudo apt install ./dist/chess-obsidian-ivory_1.3.0_all.deb
+sudo apt install ./dist/chess-obsidian-ivory_1.3.1_all.deb
 ```
 
 > Use **`apt`**, not `dpkg -i`: plain dpkg does not install dependencies and
@@ -67,11 +67,11 @@ Then launch **Chess — Obsidian & Ivory** from the applications menu, or type
 **Option 2 — the installer script** (no .deb, works from the tarball):
 
 ```bash
-tar xf chess-obsidian-ivory-1.3.0.tar.gz && cd chess-gtk
-./install.sh            # installs for you in ~/.local  (files need no root)
+tar xf chess-obsidian-ivory-1.3.1.tar.gz && cd chess-gtk
+./scripts/install.sh    # installs for you in ~/.local  (files need no root)
 ```
 
-`install.sh` checks your GTK version, installs only the packages that are
+`scripts/install.sh` checks your GTK version, installs only the packages that are
 actually missing, adds a menu entry and icon, then verifies the launcher.
 
 | Flag | Effect |
@@ -117,10 +117,12 @@ The same game also runs in a browser, with the same rules engine, the same
 engine strengths, the same move list, eval bar, animation and promotion picker.
 
 ```bash
-./run_web.sh                       # serves on http://127.0.0.1:8787 and opens a tab
-./run_web.sh --port 9000
-./run_web.sh --no-browser          # remote / headless use
-./run_web.sh --bind 0.0.0.0        # reachable from the LAN
+./scripts/run_web.sh               # serves on http://127.0.0.1:8787 and opens a tab
+./scripts/run_web.sh --port 9000
+./scripts/run_web.sh --no-browser  # headless / scripted use
+
+The server binds **127.0.0.1 only** and makes no outbound connections: there is
+no `--bind` option, so the game is never exposed to the network.
 ```
 
 Installed from the .deb, the same thing is `chess-obsidian-ivory-web` (also in
@@ -134,7 +136,8 @@ app works fully offline.
 
 ### How the two builds stay identical
 
-The web client does not re-describe the artwork by hand. `tools/export_web_art.py`
+The web client does not re-describe the artwork by hand. The local exporter
+`tools/export_web_art.py` (not tracked, see Layout)
 serialises the bezier paths, palettes and theme **out of `chess_app/art.py`** into
 `web/js/art-data.js`, and `web/js/render.js` implements the same drawing
 vocabulary (paths, gradients, clip, text) on the Canvas 2D API. The desktop
@@ -151,13 +154,13 @@ there is only one definition of them.
 
 Both rules engines are held to one standard: the same six perft reference
 positions must produce identical node counts, in Python and in JavaScript.
-Changing `art.py` means re-running `python3 tools/export_web_art.py`.
+Changing `art.py` means re-running the exporter: `python3 tools/export_web_art.py`.
 
 ### Testing the web build
 
 ```bash
-./run_web_tests.sh          # perft (depth 3), engine tactics, browser end-to-end
-./run_web_tests.sh 4        # deeper perft
+./scripts/run_web_tests.sh          # perft (depth 3), engine tactics, browser end-to-end
+./scripts/run_web_tests.sh 4        # deeper perft
 ```
 
 The end-to-end suite drives a real headless Chromium over the DevTools protocol
@@ -237,7 +240,7 @@ GIL. Two measures keep the window responsive:
 - repaints that would only redraw a hover highlight are **deferred while the
   engine is thinking**, so no frame is painted during a search at all.
 
-Measured with `tools/bench_contention.py` (1536x830, HiDPI scale 2):
+Measured with the local contention benchmark (1536x830, HiDPI scale 2):
 
 | Situation | Frame cost |
 |---|---|
@@ -275,23 +278,34 @@ tests/
   test_ai.py          tactics, legality, latency, self-play
   test_controller.py  selection, undo, promotion, 2P, mate/stalemate, castling
   test_app_smoke.py   GTK input logic driven through a stubbed `gi`
-tools/
-  bench_paint.py      frame-cost benchmark (real Cairo backend)
-  make_icon.py        renders assets/icon.png
-  live_scenario.sh    headless run + screenshot of any scenario
+scripts/
+  run.sh              launch the desktop app
+  install.sh          per-user or system installer
+  build_deb.sh        build dist/chess-obsidian-ivory_<ver>_all.deb
+  run_web.sh          serve the browser build on loopback
+  run_tests.sh        desktop suites
+  run_web_tests.sh    rules, engine and browser suites
+web/
+  index.html, style.css
+  js/                 chess.js, ai.js, scene.js, render.js, app.js, worker.js
+  js/art-data.js      generated from art.py by the exporter — do not hand-edit
 ```
+
+Developer-only helpers (benchmarks, headless screenshot harnesses, the artwork
+exporter, icon generation) are kept locally and are deliberately **not tracked**:
+they are not needed to build or run either app.
 
 The idea that makes this testable off-screen: **one drawing API, two backends**.
 `paint_app()` is written once against `Canvas`; `CairoCanvas` is what GTK paints
-with, `PillowCanvas` renders the identical scene to a PNG. Every screenshot in
-`preview/` is either a Pillow render or a real GTK window captured under Xvfb.
+with, `PillowCanvas` renders the identical scene to a PNG. Screenshots in the
+local `preview/` folder are Pillow renders or real GTK windows captured under
+Xvfb; like `tools/`, that folder is not tracked.
 
 ## Tests
 
 ```bash
-./run_tests.sh                 # all four suites
-python3 tests/test_perft.py 4  # deeper perft
-/usr/bin/python3 tools/bench_paint.py
+./scripts/run_tests.sh                 # all four suites
+python3 tests/test_perft.py 4          # deeper perft
 ```
 
 ## Verified on

@@ -8,7 +8,7 @@ from .chesslib import (BLACK, START_FEN, WHITE, Move, State, apply_move,
                        in_check, legal_moves, outcome, san, sq_name)
 from .ui import View
 
-log = logging.getLogger("chess.controller")
+log = logging.getLogger("chessgame")
 COLOR_NAME = {WHITE: "White", BLACK: "Black"}
 SET_SIZE = {"P": 8, "N": 2, "B": 2, "R": 2, "Q": 1}
 

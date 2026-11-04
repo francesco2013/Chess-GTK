@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build a self-contained Ubuntu/Debian .deb from this source tree.
-#   ./packaging/build_deb.sh          -> dist/chess-obsidian-ivory_<ver>_all.deb
+#   ./scripts/build_deb.sh            -> dist/chess-obsidian-ivory_<ver>_all.deb
 # Install with: sudo apt install ./dist/chess-obsidian-ivory_1.1.0_all.deb
 #          or: double-click the file in Files / Software Centre.
 set -euo pipefail

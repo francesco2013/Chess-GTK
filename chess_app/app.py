@@ -31,7 +31,7 @@ ANIM_MS = 190
 PULSE_MS = 45
 PULSE_PERIOD = 2.4
 
-log = logging.getLogger("chess.app")
+log = logging.getLogger("chessapp")
 TRACE = debug_log.TRACE
 
 CSS = """

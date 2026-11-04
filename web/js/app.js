@@ -293,7 +293,7 @@ export function startApp(canvas) {
     worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
     worker.onmessage = (ev) => {
       workerBusy = false;
-      engineDone(ev.data.move, ev.data.token);
+      engineDone(ev.data.move, ev.data.searchId);
     };
     worker.onerror = () => { worker = null; };
   } catch (err) { worker = null; }
@@ -398,26 +398,26 @@ export function startApp(canvas) {
     if (!game.aiToMove() || game.view.thinking) { requestDraw(); return; }
     game.view.thinking = true;
     requestDraw();
-    const token = ++thinkingToken;
+    const searchId = ++thinkingToken;
     const fen = toFen(game.state);
     const level = game.difficulty;
     const started = performance.now();
     log("engine start", level, fen);
     if (worker && !workerBusy) {
       workerBusy = true;
-      worker.postMessage({ fen, level, token });
+      worker.postMessage({ fen, level, searchId });
     } else {
       setTimeout(() => {
         let move = null;
         try { ({ move } = chooseMove(fromFen(fen), level)); }
         catch (err) { log("engine error", err); }
-        engineDone(move, token, performance.now() - started);
+        engineDone(move, searchId, performance.now() - started);
       }, 0);
     }
   }
 
-  function engineDone(move, token, elapsed) {
-    if (token !== thinkingToken) { log("engine result discarded (stale)"); return; }
+  function engineDone(move, searchId, elapsed) {
+    if (searchId !== thinkingToken) { log("engine result discarded (stale)"); return; }
     game.view.thinking = false;
     if (move) {
       log("engine plays", sqName(move.frm) + sqName(move.to), elapsed ? `${Math.round(elapsed)}ms` : "");

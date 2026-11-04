@@ -5,18 +5,22 @@
 #  Default: installs for the current user only (no root needed for files).
 #  Dependencies are installed with apt only if they are actually missing.
 #
-#    ./install.sh                 install for me (~/.local)
-#    ./install.sh --system        install for everyone (/usr, uses sudo)
-#    ./install.sh --uninstall     remove an existing install
-#    ./install.sh --no-deps       never touch apt (offline / preinstalled)
-#    ./install.sh --launch        install, then start the app
+#    ./scripts/install.sh                 install for me (~/.local)
+#    ./scripts/install.sh --system        install for everyone (/usr, uses sudo)
+#    ./scripts/install.sh --uninstall     remove an existing install
+#    ./scripts/install.sh --no-deps       never touch apt (offline / preinstalled)
+#    ./scripts/install.sh --launch        install, then start the app
+#
+#  The per-user install writes only under ~/.local (bin, share/applications,
+#  share/icons, share/<app>) because those are the XDG locations a normal user
+#  owns — it needs no root and creates no startup/autostart entries.
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
 APP="chess-obsidian-ivory"
 PRETTY="Chess — Obsidian & Ivory"
-VERSION="1.3.0"
-SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VERSION="1.3.1"
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # repo root, not scripts/
 APPDIR_NAME="chess-obsidian-ivory"
 DEPS=(python3-gi python3-gi-cairo gir1.2-gtk-4.0)
 OPTIONAL_FONTS=(fonts-inter fonts-cantarell fonts-cormorant-garamond)
@@ -40,7 +44,7 @@ usage() {
   cat <<EOF
 ${B}$PRETTY${R} $VERSION — installer
 
-Usage: ./install.sh [options]
+Usage: ./scripts/install.sh [options]
 
   (no option)     install for the current user in ~/.local  (no sudo for files)
   --system, -s    install system-wide in /usr              (uses sudo)
@@ -77,6 +81,8 @@ if [ "$SCOPE" = "system" ]; then
   ICONDIR="$PREFIX/share/icons/hicolor/512x512/apps"
   SUDO="sudo"
 else
+  # ~/.local is used only because a per-user install must be writable without
+  # root; everything the app installs lives under these XDG directories.
   PREFIX="${XDG_DATA_HOME:-$HOME/.local/share}/$APPDIR_NAME"
   APPDIR="$PREFIX"
   BINDIR="$HOME/.local/bin"; APPSDIR="$HOME/.local/share/applications"
@@ -171,7 +177,7 @@ if [ -z "$PY" ]; then
     On Ubuntu/Debian install:
       sudo apt install ${DEPS[*]}
     (python3-gi must match the system python3.)
-    Then re-run: ./install.sh --no-deps"
+    Then re-run: ./scripts/install.sh --no-deps"
 fi
 ok "python: $PY"
 ok "GTK: $("$PY" -c 'import gi; gi.require_version("Gtk","4.0"); from gi.repository import Gtk; print("%d.%d.%d" % (Gtk.get_major_version(), Gtk.get_minor_version(), Gtk.get_micro_version()))')"
@@ -252,7 +258,7 @@ if [ "$SCOPE" = "user" ]; then
        say "      export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
   esac
 fi
-say "  Uninstall:   ${B}$SRC/install.sh --uninstall${R}"
+say "  Uninstall:   ${B}$SRC/scripts/install.sh --uninstall${R}"
 say ""
 
 if [ "$DO_LAUNCH" = "1" ]; then

@@ -7,7 +7,6 @@ html, body {
   background: #121010; color: #EFE6D6;
   font-family: 'Cantarell', 'Inter', 'Ubuntu', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
-  overscroll-behavior: none;
 }
 #board {
   display: block;

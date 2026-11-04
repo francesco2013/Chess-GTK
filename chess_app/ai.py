@@ -8,7 +8,7 @@ import time
 from .chesslib import (BLACK, PIECE_VALUE, WHITE, Move, State, apply_move,
                        in_check, legal_moves)
 
-log = logging.getLogger("chess.ai")
+log = logging.getLogger("chessengine")
 
 MATE = 100_000
 YIELD_EVERY = 64           # nodes between GIL hand-offs; see tools/bench_contention.py

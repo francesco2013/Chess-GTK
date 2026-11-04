@@ -1,12 +1,12 @@
-#!/usr/bin/env python3
 """Serve the browser build of Chess — Obsidian & Ivory.
 
-    python3 server.py                 # http://127.0.0.1:8787 and open a browser
+    python3 server.py                 # serve on port 8787 and open a local tab
     python3 server.py --port 9000     # pick the port
-    python3 server.py --no-browser    # headless / remote use
-    python3 server.py --bind 0.0.0.0  # expose on the LAN
+    python3 server.py --no-browser    # headless (do not open a tab)
 
-Pure standard library: no dependencies, works offline.
+Loopback only: the server binds 127.0.0.1, so nothing is reachable from
+another machine and the app never contacts the network itself. Standard
+library only, no dependencies.
 """
 from __future__ import annotations
 
@@ -19,6 +19,15 @@ import threading
 import webbrowser
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+
+# The service is bound to the loopback address only, by design.
+LOOPBACK = "127.0.0.1"
+DEFAULT_PORT = 8787
+
+
+def local_url(port: int) -> str:
+    """The one URL this service ever exposes."""
+    return f"http://127.0.0.1:{port}/"
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -48,22 +57,21 @@ class Server(http.server.ThreadingHTTPServer):
     quiet = False
 
 
-def already_serving(bind: str, port: int) -> bool:
-    """True if something is already listening on this port."""
-    host = "127.0.0.1" if bind in ("0.0.0.0", "") else bind
+def already_serving(port: int) -> bool:
+    """True if something is already listening on the loopback port."""
     try:
-        with socket.create_connection((host, port), timeout=0.4):
+        with socket.create_connection((LOOPBACK, port), timeout=0.4):
             return True
     except OSError:
         return False
 
 
-def free_port(bind: str, start: int, tries: int = 30) -> int:
+def free_port(start: int, tries: int = 30) -> int:
     for port in range(start, start + tries):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
-                sock.bind((bind, port))
+                sock.bind((LOOPBACK, port))
             except OSError:
                 continue
             return port
@@ -71,9 +79,8 @@ def free_port(bind: str, start: int, tries: int = 30) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Serve the Chess web build")
-    ap.add_argument("--port", type=int, default=8787)
-    ap.add_argument("--bind", default="127.0.0.1")
+    ap = argparse.ArgumentParser(description="Serve the Chess web build on loopback")
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--port-file", help="write the chosen port here (scripted use)")
@@ -89,21 +96,20 @@ def main() -> int:
 
     # Launching again (e.g. double-clicking the menu entry twice) should reopen
     # the tab, not start a second server or silently pick a different port.
-    if not args.new_port and args.port_file is None and already_serving(args.bind, args.port):
-        host = "127.0.0.1" if args.bind in ("0.0.0.0", "") else args.bind
-        url = "http://%s:%d/" % (host, args.port)
+    if not args.new_port and args.port_file is None and already_serving(args.port):
+        url = local_url(args.port)
         print("Chess — Obsidian & Ivory (web) is already running")
         print("  %s" % url)
         if not args.no_browser:
-            webbrowser.open(url)
+            webbrowser.open(url)      # local loopback URL only
         return 0
 
-    port = args.port if args.new_port else free_port(args.bind, args.port)
-    handler = lambda *a, **kw: Handler(*a, directory=ROOT, **kw)  # noqa: E731
-    httpd = Server((args.bind, port), handler)
+    port = args.port if args.new_port else free_port(args.port)
+    httpd = Server((LOOPBACK, port),
+                   lambda *a, **kw: Handler(*a, directory=ROOT, **kw))
     httpd.quiet = args.quiet
+    url = local_url(port)
 
-    url = "http://%s:%d/" % ("127.0.0.1" if args.bind in ("0.0.0.0", "") else args.bind, port)
     if args.port_file:
         with open(args.port_file, "w", encoding="utf-8") as fh:
             fh.write(str(port))
@@ -111,7 +117,7 @@ def main() -> int:
     print("Chess — Obsidian & Ivory (web)")
     print("  serving %s" % ROOT)
     print("  %s" % url)
-    print("  Ctrl-C to stop")
+    print("  loopback only · Ctrl-C to stop")
 
     if not args.no_browser:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()

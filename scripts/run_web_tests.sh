@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Test suites for the browser build: rules (perft), engine, and a real-browser
 # end-to-end pass driven over the DevTools protocol.
-#   ./run_web_tests.sh          # perft to depth 3
-#   ./run_web_tests.sh 4        # deeper perft
+#   ./scripts/run_web_tests.sh          # perft to depth 3
+#   ./scripts/run_web_tests.sh 4        # deeper perft
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 DEPTH="${1:-3}"
 FAILED=0
