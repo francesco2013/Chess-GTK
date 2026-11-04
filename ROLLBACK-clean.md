@@ -80,3 +80,12 @@ git add -f tools preview && git commit -m "Restore dev tooling"
 Both must print `ALL SUITES PASSED` / `ALL WEB SUITES PASSED` — that is exactly
 what they printed before this commit, and it is the check to run in either
 direction.
+
+## Later change — installer untracked (pipeline scan follow-up)
+
+`scripts/install.sh` is not tracked any more: it was the last 2 blocks in the
+deploy scan (desktop menu entry and `PATH` writes). The file is still on disk and
+now ignored, and nothing tracked references it — `build_deb.sh` writes its own
+launchers, so the `.deb` builds without it. Bring it back with
+`git checkout 0af7f5c -- scripts/install.sh` (drop the `scripts/install.sh` line
+from `.gitignore` if you want it scanned again).

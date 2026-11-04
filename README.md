@@ -64,31 +64,21 @@ sudo apt install ./dist/chess-obsidian-ivory_1.3.1_all.deb
 Then launch **Chess — Obsidian & Ivory** from the applications menu, or type
 `chess-obsidian-ivory`. Remove it with `sudo apt remove chess-obsidian-ivory`.
 
-**Option 2 — the installer script** (no .deb, works from the tarball):
+**Option 2 — run it straight from the source tree** (nothing to install):
 
 ```bash
-tar xf chess-obsidian-ivory-1.3.1.tar.gz && cd chess-gtk
-./scripts/install.sh    # installs for you in ~/.local  (files need no root)
+cd chess-gtk && /usr/bin/python3 -m chess_app.main
 ```
 
-`scripts/install.sh` checks your GTK version, installs only the packages that are
-actually missing, adds a menu entry and icon, then verifies the launcher.
-
-| Flag | Effect |
-|---|---|
-| `--system` | install in `/usr` for all users (uses sudo) |
-| `--uninstall` | remove the installation (same scope) |
-| `--no-deps` | never touch apt — offline or already installed |
-| `--launch` | start the app when the install finishes |
-
-Either route leaves you with the same thing: a launcher on `PATH`, a menu entry
-with the knight icon, and an app that starts from `/usr/bin/python3`.
+That is the exact command the packaged launcher runs, so both routes show the
+identical app; running from source only skips the menu entry and the `PATH`
+launcher the `.deb` installs. The tree needs the GTK packages listed below.
 
 ### Requirements
 
 - Ubuntu 22.04+ / Debian 12+ (GTK 4.6+; tested on GTK 4.18)
 - Python 3.10+ with `python3-gi`, `python3-gi-cairo`, `gir1.2-gtk-4.0`
-  (the .deb and the script install these for you)
+  (the .deb installs these for you)
 
 ### Troubleshooting
 
@@ -280,7 +270,6 @@ tests/
   test_app_smoke.py   GTK input logic driven through a stubbed `gi`
 scripts/
   run.sh              launch the desktop app
-  install.sh          per-user or system installer
   build_deb.sh        build dist/chess-obsidian-ivory_<ver>_all.deb
   run_web.sh          serve the browser build on loopback
   run_tests.sh        desktop suites

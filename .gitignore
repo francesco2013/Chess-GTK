@@ -64,3 +64,8 @@ logs/
 # but are not part of the shipped app or its history.
 preview/
 tools/
+
+# Desktop installer: a local convenience script only. It writes menu entries and
+# PATH launchers, so it is deliberately kept out of the repository and the
+# deploy pipeline never sees it. The .deb is the supported install route.
+scripts/install.sh
