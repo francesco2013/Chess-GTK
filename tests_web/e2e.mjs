@@ -1,0 +1,150 @@
+// End-to-end tests in a real headless Chromium, driving trusted mouse events.
+//   node tests_web/e2e.mjs
+import { launch, connect, evaluate, waitFor, click, screenshot } from "../tools/cdp.mjs";
+
+let pass = 0, fail = 0;
+const check = (name, cond, detail = "") => {
+  if (cond) { pass++; console.log(`OK   ${name}`); }
+  else { fail++; console.log(`FAIL ${name}${detail ? "  — " + detail : ""}`); }
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const BASE = process.env.CHESS_URL || "http://127.0.0.1:8787/";
+const { proc, wsUrl } = await launch({ url: BASE, width: 1240, height: 860 });
+let cdp;
+try {
+  cdp = await connect(wsUrl);
+  const stats = () => evaluate(cdp, "window.__chess.stats()");
+  const pixels = () => evaluate(cdp, "window.__chess.pixels()");
+  const SQ = (name) => "abcdefgh".indexOf(name[0]) + (8 - Number(name[1])) * 8;
+  const clickSq = async (name) => {
+    const sq = SQ(name);
+    const [x, y] = await evaluate(cdp, `window.__chess.squareCenter(${sq})`);
+    await click(cdp, x, y);
+  };
+  const goto = async (query) => {
+    await cdp.send("Page.navigate", { url: BASE + query });
+    await waitFor(cdp, "Boolean(window.__chess && window.__chess.ready)", 15000, "ready " + query);
+    await sleep(250);
+  };
+
+  // ---- 1. boot -----------------------------------------------------------
+  await waitFor(cdp, "Boolean(window.__chess && window.__chess.ready)", 15000, "app ready");
+  await sleep(300);
+  let s = await stats();
+  check("boots to the start position", s.turn === "w" && s.sans.length === 0);
+  check("board laid out", s.square >= 44, `square=${s.square}`);
+  check("canvas actually painted", (await pixels()) > 1000, `pixels=${await pixels()}`);
+  check("status reads white to move", s.status === "White to move", s.status);
+
+  // ---- 2. select + move + engine reply ------------------------------------
+  await clickSq("e2");
+  s = await stats();
+  check("clicking e2 selects the pawn", s.selected === 52, String(s.selected));
+  check("pawn offers two moves", s.legal === 2, String(s.legal));
+
+  await clickSq("e4");
+  s = await stats();
+  check("e2-e4 recorded as SAN", s.sans[0] === "e4", JSON.stringify(s.sans));
+  check("turn passed to black", s.turn === "b" || s.thinking);
+
+  await waitFor(cdp, "window.__chess.stats().sans.length >= 2 && !window.__chess.stats().thinking",
+    20000, "engine reply");
+  s = await stats();
+  check("engine replied with a legal move", s.sans.length === 2, JSON.stringify(s.sans));
+  check("turn returns to the human", s.turn === "w", s.turn);
+  check("move list holds both moves", s.sans.length === 2);
+
+  // ---- 3. undo -----------------------------------------------------------
+  const [ux, uy] = await evaluate(cdp, "window.__chess.buttonCenter('undo')");
+  await click(cdp, ux, uy);
+  await sleep(300);
+  s = await stats();
+  check("undo rewinds to the human's turn", s.sans.length === 0 && s.turn === "w",
+    JSON.stringify(s.sans));
+  check("undo restores the start position",
+    s.fen.startsWith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w"), s.fen);
+
+  // ---- 4. flip + hit testing --------------------------------------------
+  const [fx, fy] = await evaluate(cdp, "window.__chess.buttonCenter('flip')");
+  await click(cdp, fx, fy);
+  await sleep(200);
+  s = await stats();
+  check("flip changes orientation", s.orientation === "b", s.orientation);
+  await clickSq("e2");
+  s = await stats();
+  check("hit testing survives the flip", s.selected === 52, String(s.selected));
+  await clickSq("e2");   // deselect
+  await sleep(150);
+
+  // ---- 5. promotion ------------------------------------------------------
+  await goto("?fen=8/4P3/8/8/8/8/8/K6k%20w%20-%20-%200%201&difficulty=human");
+  await clickSq("e7");
+  await clickSq("e8");
+  await sleep(250);
+  s = await stats();
+  check("promotion dialog opens", s.promotion === true);
+  const promo = await evaluate(cdp, "window.__chess.promoCenter('Q')");
+  check("promotion offers clickable pieces", Array.isArray(promo), JSON.stringify(promo));
+  if (promo) {
+    await click(cdp, promo[0], promo[1]);
+    await sleep(300);
+    s = await stats();
+    check("promotes to a queen", s.sans[0] === "e8=Q", JSON.stringify(s.sans));
+    check("promotion dialog closes", s.promotion === false);
+    check("board shows a queen on e8",
+      await evaluate(cdp, "window.__chess.game.state.squares[4] === 'Q'"));
+  }
+
+  // ---- 6. check state ----------------------------------------------------
+  // Black rook on e8 checks the white king on e1; the g1 knight cannot help.
+  await goto("?fen=4r1k1/8/8/8/8/8/8/1N2K3%20w%20-%20-%200%201&difficulty=human");
+  s = await stats();
+  check("detects being in check", s.inCheck === true, s.status);
+  check("headline names the side in check", s.status === "White is in check", s.status);
+  await clickSq("b1");   // a3/c3/d2 block nothing — the knight cannot answer the check
+  s = await stats();
+  check("explains why a piece cannot move", /in check/i.test(s.hint), s.hint);
+  check("a stuck piece offers no moves", s.legal === 0, String(s.legal));
+
+  // ---- 6b. checkmate -----------------------------------------------------
+  await goto("?fen=r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR%20b%20KQkq%20-%200%204");
+  s = await stats();
+  check("detects checkmate", s.result === "checkmate", String(s.result));
+  check("checkmate headline names the winner", /Checkmate — White wins/.test(s.status), s.status);
+  const headline = await evaluate(cdp, "window.__chess.game.view.resultHeadline");
+  check("checkmate card shows a result", headline === "Checkmate", String(headline));
+  const before = s.fen;
+  await clickSq("e8");   // clicking a piece after the game is ignored
+  s = await stats();
+  check("board is inert after the game ends", s.selected === null && s.fen === before,
+    JSON.stringify({ sel: s.selected, fen: s.fen }));
+
+  // ---- 6c. stalemate -----------------------------------------------------
+  await goto("?fen=7k/5Q2/6K1/8/8/8/8/8%20b%20-%20-%200%201");
+  s = await stats();
+  check("detects stalemate", s.result === "stalemate", String(s.result));
+  check("stalemate headline", /Draw — stalemate/.test(s.status), s.status);
+
+  // ---- 7. HiDPI + small viewport ----------------------------------------
+  await goto("");
+  await cdp.send("Emulation.setDeviceMetricsOverride",
+    { width: 900, height: 700, deviceScaleFactor: 2, mobile: false });
+  await sleep(600);
+  s = await stats();
+  check("relays out on a small HiDPI window", s.square >= 44 && s.square < 96, `square=${s.square}`);
+  check("still painted after resize", (await pixels()) > 1000);
+  await screenshot(cdp, "/tmp/web_hidpi.png");
+  await cdp.send("Emulation.clearDeviceMetricsOverride");
+
+  // ---- 8. console hygiene -----------------------------------------------
+  const errors = cdp.logs.filter((l) => l.type === "error" || l.type === "exception");
+  check("no console errors during the run", errors.length === 0,
+    errors.map((e) => e.text).join(" | ").slice(0, 300));
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exitCode = fail ? 1 : 0;
+} finally {
+  try { cdp && cdp.close(); } catch (e) {}
+  proc.kill("SIGKILL");
+}

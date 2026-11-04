@@ -1,0 +1,248 @@
+"""Smoke-test the GTK layer's *logic* with a stubbed `gi` module.
+
+Real GTK4 isn't installable in this sandbox, but ChessWindow's input handling,
+hit-testing and move plumbing are plain Python.  We stub Gtk/Gdk/Gio/GLib so the
+module imports and we can drive clicks exactly as the GUI would.
+"""
+import os
+import sys
+import types
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+class _Mock:
+    """Permissive stand-in: any attribute is callable and returns another mock."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __getattr__(self, name):
+        return _Mock()
+
+    def __call__(self, *args, **kwargs):
+        return _Mock()
+
+
+class _AppWindow(_Mock):
+    pass
+
+
+def _install_stub():
+    gi = types.ModuleType("gi")
+    gi.require_version = lambda *a, **k: None
+    repo = types.ModuleType("gi.repository")
+
+    gtk = types.ModuleType("gi.repository.Gtk")
+    gtk.ApplicationWindow = _AppWindow
+    gtk.Application = _Mock
+    gtk.DrawingArea = _Mock
+    gtk.GestureClick = _Mock
+    gtk.EventControllerMotion = _Mock
+    gtk.EventControllerKey = _Mock
+    gtk.CssProvider = _Mock
+    gtk.StyleContext = _Mock
+    gtk.STYLE_PROVIDER_PRIORITY_APPLICATION = 600
+
+    gdk = types.ModuleType("gi.repository.Gdk")
+    gdk.Display = _Mock
+    gdk.keyval_name = lambda kv: {110: "n", 117: "u", 102: "f", 65307: "Escape"}.get(kv, "")
+
+    gio = types.ModuleType("gi.repository.Gio")
+    gio.ApplicationFlags = types.SimpleNamespace(FLAGS_NONE=0)
+
+    glib = types.ModuleType("gi.repository.GLib")
+    _jobs = []
+    glib.timeout_add = lambda ms, fn: (glib._pending.append(fn), 1)[1]
+    glib.source_remove = lambda tid: None
+    glib.idle_add = lambda fn, *a: (glib._idle.append((fn, a)), True)[1]
+    glib._pending = []
+    glib._idle = []
+
+    pango = types.ModuleType("gi.repository.Pango")
+    pango.SCALE = 1024
+    pango.Weight = types.SimpleNamespace(BOLD=700, NORMAL=400)
+    pango.Style = types.SimpleNamespace(ITALIC=2, NORMAL=0)
+    pangocairo = types.ModuleType("gi.repository.PangoCairo")
+
+    # pycairo is only needed for the real paint path; stub it for the logic test
+    cairo = types.ModuleType("cairo")
+    cairo.LinearGradient = _Mock
+    cairo.RadialGradient = _Mock
+    cairo.LINE_JOIN_ROUND = 1
+    cairo.LINE_CAP_ROUND = 1
+    sys.modules["cairo"] = cairo
+
+    repo.Gtk, repo.Gdk, repo.Gio, repo.GLib = gtk, gdk, gio, glib
+    repo.Pango, repo.PangoCairo = pango, pangocairo
+    gi.repository = repo
+    sys.modules.update({
+        "gi": gi, "gi.repository": repo, "gi.repository.Gtk": gtk,
+        "gi.repository.Gdk": gdk, "gi.repository.Gio": gio,
+        "gi.repository.GLib": glib, "gi.repository.Pango": pango,
+        "gi.repository.PangoCairo": pangocairo,
+    })
+    return repo
+
+
+REPO = _install_stub()
+
+from chess_app.app import ChessWindow                      # noqa: E402
+from chess_app.chesslib import sq_index                     # noqa: E402
+from chess_app.ui import layout                             # noqa: E402
+
+fails = []
+
+
+def check(name, cond, detail=""):
+    print(("OK   " if cond else "FAIL ") + name + (f"  {detail}" if detail else ""))
+    if not cond:
+        fails.append(name)
+
+
+win = ChessWindow.__new__(ChessWindow)
+Gtk = REPO.Gtk
+Gtk.ApplicationWindow.__init__(win, application=None, title="test")
+win.game = __import__("chess_app.controller", fromlist=["Game"]).Game(difficulty="casual")
+win.layout = None
+win._press_at = None
+win._anim_start = 0.0
+win._anim_timer = 0
+win._think_token = 0
+win._pulse_timer = 0
+win._pulse_start = 0.0
+win._cursor = "default"
+win._cache = None
+win._closing = False
+win._frames = type("T", (), {"should_log": lambda self, force=False: False})()
+win._draw_count = 0
+win._last_size = None
+win._install_css()
+win.area = REPO.Gtk.DrawingArea()
+
+# the real layout function, so hit-testing uses production geometry
+win.layout = layout(1240, 860)
+
+# --- board clicks ---------------------------------------------------------- #
+win._on_square(sq_index("e2"))
+check("select via click", win.game.view.selected == sq_index("e2"),
+      f"{len(win.game.view.legal)} targets")
+check("all four e2 moves", sorted(m.uci() for m in win.game.view.legal)
+      == ["e2e3", "e2e4"], str([m.uci() for m in win.game.view.legal]))
+win._on_square(sq_index("e4"))
+check("move played from click", win.game.sans == ["e4"], str(win.game.sans))
+check("animation started", win.game.view.anim is not None)
+check("anim timer armed", win._anim_timer == 1, str(win._anim_timer))
+
+# --- animation tick completion promotes AI turn ---------------------------- #
+win._anim_start = 0.0
+win._anim_tick()                     # t >= 1 -> clears anim, calls _maybe_ai
+check("anim cleared", win.game.view.anim is None)
+check("check-pulse helper exists", hasattr(win, "_sync_pulse"))
+check("engine thinking flagged", win.game.view.thinking is True)
+
+# --- undo via button hit-test ---------------------------------------------- #
+win.game.view.thinking = False
+bx, by, bw, bh = win.layout["buttons"]["undo"]
+check("undo hit-test", win._hit_button(bx + bw / 2, by + bh / 2) == "undo")
+win._activate("undo")
+check("undo via button", win.game.sans == [], str(win.game.sans))
+
+# --- flip ------------------------------------------------------------------ #
+win._activate("flip")
+check("flip toggles orientation", win.game.view.orientation == "b")
+win._activate("flip")
+check("flip back", win.game.view.orientation == "w")
+
+# --- difficulty segment hit-test ------------------------------------------- #
+dx, dy, dw, dh = win.layout["diff"]
+seg = dw / 4
+check("diff hit casual", win._hit_button(dx + seg * 0.5, dy + dh / 2) == "diff:casual")
+check("diff hit 2P", win._hit_button(dx + seg * 3.5, dy + dh / 2) == "diff:human")
+win._activate("diff:human")
+check("2P mode set", win.game.mode == "human")
+win._activate("diff:master")
+check("master difficulty set", win.game.difficulty == "master" and win.game.mode == "ai")
+
+# --- new game -------------------------------------------------------------- #
+win._activate("new")
+check("new game resets", win.game.sans == [] and win.game.state.fullmove == 1)
+
+# --- board hit-testing round-trip ------------------------------------------ #
+cell = win.layout["sq"]
+bx0, by0, _, _ = win.layout["board"]
+hit = win._square_under(bx0 + cell * 0.5, by0 + cell * 0.5)
+check("square_at top-left is a8", hit == sq_index("a8"), str(hit))
+hit2 = win._square_under(bx0 + cell * 7.5, by0 + cell * 7.5)
+check("square_at bottom-right is h1", hit2 == sq_index("h1"), str(hit2))
+
+# --- clicks outside the board are ignored ---------------------------------- #
+before = len(win.game.sans)
+win._on_square(sq_index("d1"))
+win._on_release(None, 1, 5, 5)        # top-left corner, outside everything
+check("off-board click ignored", len(win.game.sans) == before)
+
+# --- keyboard shortcuts ---------------------------------------------------- #
+check("key f flips", win._on_key(None, 102, 0, 0) and win.game.view.orientation == "b")
+check("key n resets", win._on_key(None, 110, 0, 0) is True)
+
+# --- promotion overlay ----------------------------------------------------- #
+from chess_app.chesslib import State
+win.game.state = State.from_fen("8/4P3/8/8/8/8/6k1/K7 w - - 0 1")
+win.game._sync()
+win._on_square(sq_index("e7"))
+win._on_square(sq_index("e8"))
+check("promotion overlay shown", win.game.view.promotion is not None)
+win.game.view.promotion["rects"] = {"Q": (10, 10, 40, 40), "R": (60, 10, 40, 40),
+                                    "B": (110, 10, 40, 40), "N": (160, 10, 40, 40)}
+check("promo hit-test", win._hit_button(180, 20) == "promo:N")
+win._activate("promo:R")
+check("rook promotion applied", win.game.sans == ["e8=R"], str(win.game.sans))
+check("overlay dismissed", win.game.view.promotion is None)
+
+# --- undo while the engine is thinking cancels cleanly --------------------- #
+win.game.view.thinking = True
+win.game.click_square(sq_index("d2")); win.game.click_square(sq_index("d4"))
+win._activate("undo")
+check("undo cancels thinking", win.game.view.thinking is False)
+check("undo during think restores human turn", win.game.sans == [] and win.game.state.turn == "w")
+
+# --- promotion modal is modal --------------------------------------------- #
+win.game.view.promotion = {"sq": sq_index("e8"), "color": "w",
+                           "options": ["Q", "R", "B", "N"],
+                           "rects": {"Q": (10, 10, 40, 40)}}
+bx, by, bw, bh = win.layout["buttons"]["new"]
+check("sidebar blocked while promoting", win._hit_button(bx + 5, by + 5) is None)
+check("modal still hittable", win._hit_button(20, 20) == "promo:Q")
+win.game.view.promotion = None
+
+
+# --- the GIL convoy: no repaints while the engine searches ----------------- #
+class _Recorder:
+    def __init__(self):
+        self.draws = 0
+        self.cursor = None
+
+    def queue_draw(self):
+        self.draws += 1
+
+    def set_cursor_from_name(self, name):
+        self.cursor = name
+
+
+win.area = _Recorder()
+win.game.view.thinking = True
+win.game.view.hover_sq = -1
+before = win.area.draws
+win._on_motion(None, 500, 400)
+check("hover does not repaint while thinking", win.area.draws == before,
+      f"{win.area.draws - before} extra draws")
+
+win.game.view.thinking = False
+win.game.view.hover_sq = -1
+win._on_motion(None, 500, 400)
+check("hover repaints again afterwards", win.area.draws > before)
+
+
+print("\nFAILURES:", len(fails))
+sys.exit(1 if fails else 0)

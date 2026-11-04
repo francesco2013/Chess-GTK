@@ -1,0 +1,307 @@
+# Chess — Obsidian & Ivory
+
+A hand-painted chess desktop app for Linux: **GTK4 + Cairo**, pure Python, no
+image assets, no web views. Every pixel of the board, the pieces and the
+interface is drawn programmatically, so it stays razor sharp at any scale.
+
+![Opening position](preview/start.png)
+
+## Highlights
+
+- **Sculpted 3D pieces.** Ivory and obsidian Staunton sets built from bezier
+  paths, shaded with a top-light gradient, a specular glint, a core shadow and a
+  contact shadow that widens and fades as a piece is lifted.
+- **Warm walnut board** under one directional light, gold-hairline frame, brass
+  corner pins, bevel highlights and in-frame coordinates.
+- **Complete chess rules.** Legal move generation (castling, en passant,
+  promotion, check/checkmate/stalemate), draw detection (50-move, threefold,
+  insufficient material), SAN notation — verified against the standard *perft*
+  node counts, including Kiwipete (97,862 nodes at depth 3).
+- **Built-in engine.** Iterative-deepening alpha-beta with piece-square tables,
+  MVV-LVA ordering and quiescence search. Three strengths plus two-player mode.
+  Runs on a worker thread; results return through the main loop.
+- **Considered interaction.** Move animation with a lifting arc (king *and* rook
+  on castling), legal-move beads, capture rings, last-move wash, a breathing
+  check halo, promotion picker, undo that never strands the engine, cursor
+  feedback, and keyboard shortcuts.
+
+## Performance
+
+A chess board repaints on every animation frame, so the painting path is built
+around three caches in `cairo_backend.PaintCache`:
+
+| Cache | Key | Why |
+|---|---|---|
+| `layouts` | (text, size, weight, family) | a Pango layout is expensive to build, trivial to reuse |
+| `sprites` | (piece, size, scale) | each piece rasterises once into an ARGB32 surface, then blits |
+| `surfaces` | (window size, orientation) | backdrop + board wood + coordinates + panel chrome rasterise once per size |
+
+Measured with `tools/bench_paint.py` on a 1240x860 window with 32 pieces
+(Cairo ImageSurface, i.e. the real backend):
+
+| Frame | Before | After | |
+|---|---|---|---|
+| opening (static) | 46.0 ms | **2.2 ms** | 21 fps → 450 fps |
+| midgame + selection | 45.3 ms | **2.4 ms** | 22 fps → 413 fps |
+| midgame + animation | 44.4 ms | **2.8 ms** | 22 fps → 353 fps |
+
+That is **~19x faster** and roughly 15% of a 60 fps budget, so animation and the
+check pulse are smooth even on modest hardware. Cache keys include the device
+scale, so HiDPI stays crisp; all caches are bounded and cleared on close.
+
+## Install on Ubuntu (easiest)
+
+**Option 1 — the .deb** (double-click, or one command):
+
+```bash
+sudo apt install ./dist/chess-obsidian-ivory_1.3.0_all.deb
+```
+
+> Use **`apt`**, not `dpkg -i`: plain dpkg does not install dependencies and
+> will leave the package half-configured. If that already happened, repair it
+> with `sudo apt-get -f install`.
+
+Then launch **Chess — Obsidian & Ivory** from the applications menu, or type
+`chess-obsidian-ivory`. Remove it with `sudo apt remove chess-obsidian-ivory`.
+
+**Option 2 — the installer script** (no .deb, works from the tarball):
+
+```bash
+tar xf chess-obsidian-ivory-1.3.0.tar.gz && cd chess-gtk
+./install.sh            # installs for you in ~/.local  (files need no root)
+```
+
+`install.sh` checks your GTK version, installs only the packages that are
+actually missing, adds a menu entry and icon, then verifies the launcher.
+
+| Flag | Effect |
+|---|---|
+| `--system` | install in `/usr` for all users (uses sudo) |
+| `--uninstall` | remove the installation (same scope) |
+| `--no-deps` | never touch apt — offline or already installed |
+| `--launch` | start the app when the install finishes |
+
+Either route leaves you with the same thing: a launcher on `PATH`, a menu entry
+with the knight icon, and an app that starts from `/usr/bin/python3`.
+
+### Requirements
+
+- Ubuntu 22.04+ / Debian 12+ (GTK 4.6+; tested on GTK 4.18)
+- Python 3.10+ with `python3-gi`, `python3-gi-cairo`, `gir1.2-gtk-4.0`
+  (the .deb and the script install these for you)
+
+### Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `dpkg: dependency problems prevent configuration` | `dpkg -i` does not resolve dependencies | `sudo apt-get -f install` (or reinstall with `sudo apt install ./file.deb`) |
+| Window opens blank, log says `Couldn't find foreign struct converter for 'cairo.Context'` | PyGObject's cairo bridge is missing | `sudo apt install python3-gi-cairo` — the app now detects this and tells you |
+| `chess-obsidian-ivory: command not found` | `~/.local/bin` not on `PATH` | `export PATH="$HOME/.local/bin:$PATH"` |
+| Menu entry missing after a per-user install | desktop database not refreshed | `update-desktop-database ~/.local/share/applications` |
+
+### Command line
+
+```
+chess-obsidian-ivory [--fen FEN] [--difficulty casual|club|master]
+                     [--mode ai|human] [--flip] [--version]
+```
+
+`--fen` starts from any position, which is handy for reviewing endgames or
+reproducing a bug. Capture history is not reconstructed for a loaded position —
+a composed endgame would otherwise claim pieces were taken that never existed —
+so the player rows stay empty and the material number describes the imbalance.
+
+## Browser build
+
+The same game also runs in a browser, with the same rules engine, the same
+engine strengths, the same move list, eval bar, animation and promotion picker.
+
+```bash
+./run_web.sh                       # serves on http://127.0.0.1:8787 and opens a tab
+./run_web.sh --port 9000
+./run_web.sh --no-browser          # remote / headless use
+./run_web.sh --bind 0.0.0.0        # reachable from the LAN
+```
+
+Installed from the .deb, the same thing is `chess-obsidian-ivory-web` (also in
+the applications menu as **Chess — Obsidian & Ivory (Web)**). Launching it again
+reopens the tab on the server that is already running instead of starting a
+second one.
+
+There is no framework to install: `server.py` is a standard-library HTTP server
+and the client is plain ES modules. Nothing is fetched from the network, so the
+app works fully offline.
+
+### How the two builds stay identical
+
+The web client does not re-describe the artwork by hand. `tools/export_web_art.py`
+serialises the bezier paths, palettes and theme **out of `chess_app/art.py`** into
+`web/js/art-data.js`, and `web/js/render.js` implements the same drawing
+vocabulary (paths, gradients, clip, text) on the Canvas 2D API. The desktop
+paints the identical scene through cairo; the pieces cannot drift apart because
+there is only one definition of them.
+
+| Layer | Desktop | Browser |
+|---|---|---|
+| Rules / engine | `chess_app/chesslib.py`, `ai.py` | `web/js/chess.js`, `ai.js` (port) |
+| Scene layout + painting | `ui.py`, `ui_sidebar.py` | `web/js/scene.js` (port) |
+| Artwork | `art.py` | `art-data.js` (generated from `art.py`) |
+| Backend | `cairo_backend.py` | `web/js/render.js` (Canvas 2D) |
+| Shell | GTK 4 window | `index.html` + `server.py` |
+
+Both rules engines are held to one standard: the same six perft reference
+positions must produce identical node counts, in Python and in JavaScript.
+Changing `art.py` means re-running `python3 tools/export_web_art.py`.
+
+### Testing the web build
+
+```bash
+./run_web_tests.sh          # perft (depth 3), engine tactics, browser end-to-end
+./run_web_tests.sh 4        # deeper perft
+```
+
+The end-to-end suite drives a real headless Chromium over the DevTools protocol
+with trusted mouse events — selecting pieces, playing moves, waiting for the
+engine's reply, undoing, flipping, promoting, and asserting the check, mate and
+stalemate states — then checks that a HiDPI viewport still lays out and that no
+console errors were raised. `?probe=1` prints a pixel census so a headless run
+can prove the canvas was actually painted.
+
+### Dev URLs
+
+| Query | Effect |
+|---|---|
+| `?fen=<FEN>` | start from a position |
+| `?difficulty=casual\|club\|master\|human` | strength, or two-player |
+| `?flip=1` | black at the bottom |
+| `?moves=e2e4,e7e5` | replay moves on load |
+| `?probe=1` | log a pixel census after each paint |
+
+## Debug logging
+
+Verbose logging is **on by default** — every click, key press, move, engine
+search and error goes to:
+
+```
+~/.local/state/chess-obsidian-ivory/debug.log
+```
+
+The file opens with a banner (OS, Python, GTK/Pango/cairo versions, display
+backend, renderer, DPI, fonts, argv) so a single file is enough to diagnose a
+problem. Rotates at 4 MB, one backup (`debug.log.1`).
+
+```bash
+chess-obsidian-ivory                 # normal: DEBUG to file + stderr
+chess-obsidian-ivory --trace         # + mouse motion and per-frame draws
+chess-obsidian-ivory --log-file ~/chess.log
+chess-obsidian-ivory --no-log        # file off, console only
+chess-obsidian-ivory --quiet         # file only, no console
+CHESS_LOG=info chess-obsidian-ivory  # level via environment
+```
+
+Sample lines:
+
+```
+INFO  controller.play:167   move 1. e4   e2→e4
+INFO  ai.choose_move:242    search level=club max_depth=3 reached=3 nodes=2195
+                            aborted=False 297 ms → b8c6  «engine»
+INFO  app._ai_done:518      engine: play b8c6 after 297 ms
+DEBUG app._on_press:271     press  x=469 y=675 → button=None square=e2
+WARNING app._on_draw:179    slow frame 37.2 ms (draw #13)
+CRITICAL debug_log.hook:187 UNCAUGHT EXCEPTION in main thread + traceback
+```
+
+Uncaught exceptions (main thread *and* worker threads) are logged with full
+tracebacks and GTK/GLib warnings are captured too, so nothing is silent.
+
+## When you are in check
+
+Being in check used to be invisible: every piece except the king is immobile,
+so clicking around looks like the game has frozen. The sidebar now states it
+outright —
+
+> **White is in check**
+> 3 legal replies — the king must move
+
+— and clicking a piece that cannot answer the check replaces the subtitle with a
+plain-language reason (*"The pawn can't help — you're in check."*) for a few
+seconds. The checked king's square also pulses red.
+
+## Performance under load
+
+The engine runs on a worker thread in the same process, so it competes for the
+GIL. Two measures keep the window responsive:
+
+- the search hands the GIL back every 64 nodes (`time.sleep(0)`), which cut the
+  worst paint latency from 362 ms to 272 ms at no measurable cost to search speed;
+- repaints that would only redraw a hover highlight are **deferred while the
+  engine is thinking**, so no frame is painted during a search at all.
+
+Measured with `tools/bench_contention.py` (1536x830, HiDPI scale 2):
+
+| Situation | Frame cost |
+|---|---|
+| idle | 8.3 ms |
+| engine searching, before | 378 ms |
+| engine searching, after (yield + deferral) | 0 frames painted |
+
+## Controls
+
+| Action | Input |
+|---|---|
+| Select / move | left click |
+| Deselect | `Esc`, or click the piece again |
+| New game | **New game** button, or `N` |
+| Undo | **Undo** button, or `U` (works even while the engine thinks) |
+| Flip board | **Flip** button, or `F` |
+| Strength | **Casual / Club / Master** segments |
+| Two-player | **2P** segment |
+
+## Layout
+
+```
+chess_app/
+  chesslib.py      rules: movegen, legal moves, SAN, results, perft
+  ai.py            alpha-beta search, evaluation, difficulty levels
+  controller.py    game state machine — no GTK, fully unit-testable
+  art.py           piece geometry (bezier paths) + ivory/obsidian palettes
+  canvas.py        backend-neutral Canvas + Pillow backend (offline renders)
+  cairo_backend.py Cairo backend + PaintCache (layouts/sprites/surfaces)
+  ui.py            layout, board layers (static / overlays / pieces)
+  ui_sidebar.py    sidebar (static chrome / dynamic content), promotion modal
+  app.py           GTK4 shell: window, input, animation, pulse, threading, CLI
+tests/
+  test_perft.py       perft node counts (engine correctness)
+  test_ai.py          tactics, legality, latency, self-play
+  test_controller.py  selection, undo, promotion, 2P, mate/stalemate, castling
+  test_app_smoke.py   GTK input logic driven through a stubbed `gi`
+tools/
+  bench_paint.py      frame-cost benchmark (real Cairo backend)
+  make_icon.py        renders assets/icon.png
+  live_scenario.sh    headless run + screenshot of any scenario
+```
+
+The idea that makes this testable off-screen: **one drawing API, two backends**.
+`paint_app()` is written once against `Canvas`; `CairoCanvas` is what GTK paints
+with, `PillowCanvas` renders the identical scene to a PNG. Every screenshot in
+`preview/` is either a Pillow render or a real GTK window captured under Xvfb.
+
+## Tests
+
+```bash
+./run_tests.sh                 # all four suites
+python3 tests/test_perft.py 4  # deeper perft
+/usr/bin/python3 tools/bench_paint.py
+```
+
+## Verified on
+
+- **GTK 4.18.6 / PyGObject 3.50 / pycairo 1.27**, Cairo renderer under Xvfb:
+  window opens, clicks select and move, engine replies, animation, promotion
+  modal, check pulse, resize. See `preview/live_*.png`.
+- Perft to depth 4; app logic by the headless suites.
+- Not yet exercised: Wayland, fractional HiDPI scaling, and touch input.
+
+## License
+
+MIT — do whatever you like.

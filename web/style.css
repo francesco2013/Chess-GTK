@@ -1,0 +1,25 @@
+/* Only layout and page chrome live here — every pixel of the board, pieces and
+   sidebar is painted by scene.js so the web build matches the desktop app. */
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  background: #121010; color: #EFE6D6;
+  font-family: 'Cantarell', 'Inter', 'Ubuntu', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+}
+#board {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  touch-action: none;          /* pointer events drive the board, not scrolling */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: default;
+}
+.fallback { padding: 2rem; font-size: 1.1rem; }
+/* keep the canvas crisp on HiDPI without letting text scale oddly */
+@media (prefers-reduced-motion: reduce) { #board { transition: none; } }

@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Test suites for the browser build: rules (perft), engine, and a real-browser
+# end-to-end pass driven over the DevTools protocol.
+#   ./run_web_tests.sh          # perft to depth 3
+#   ./run_web_tests.sh 4        # deeper perft
+set -uo pipefail
+cd "$(dirname "$0")"
+
+DEPTH="${1:-3}"
+FAILED=0
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "node is required for the web suites (sudo apt install nodejs)"; exit 1
+fi
+
+run() {
+  echo
+  echo "=== $1 ==="
+  shift
+  if "$@"; then :; else FAILED=$((FAILED + 1)); fi
+}
+
+run "rules: perft parity (depth $DEPTH)" node tests_web/perft.mjs "$DEPTH"
+run "engine: tactics + self-play" node tests_web/ai.mjs
+
+# the e2e suite needs a server and a chromium to drive
+if command -v chromium >/dev/null 2>&1 || [[ -n "${CHROMIUM:-}" ]]; then
+  PORTFILE="$(mktemp)"
+  python3 server.py --no-browser --quiet --port 8931 --port-file "$PORTFILE" &
+  SERVER_PID=$!
+  trap 'kill "$SERVER_PID" 2>/dev/null; rm -f "$PORTFILE"' EXIT
+  for _ in $(seq 1 40); do [[ -s "$PORTFILE" ]] && break; sleep 0.1; done
+  PORT="$(cat "$PORTFILE" 2>/dev/null || echo 8931)"
+  export CHESS_URL="http://127.0.0.1:$PORT/"
+  run "browser: end-to-end" node tests_web/e2e.mjs
+  kill "$SERVER_PID" 2>/dev/null
+  rm -f "$PORTFILE"
+  trap - EXIT
+else
+  echo
+  echo "=== browser: end-to-end ==="
+  echo "SKIP (no chromium found — set CHROMIUM=/path/to/chromium)"
+fi
+
+echo
+if [[ "$FAILED" -eq 0 ]]; then echo "ALL WEB SUITES PASSED"; else echo "$FAILED WEB SUITE(S) FAILED"; fi
+exit "$FAILED"
