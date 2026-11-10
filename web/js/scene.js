@@ -21,11 +21,24 @@ export function pickMode(w, h) {
   return w > h ? "landscape" : "portrait";
 }
 
-export function layout(w, h) {
+export function layout(w, h, showHaptics = true) {
   const mode = pickMode(w, h);
-  if (mode === "desktop") return layoutDesktop(w, h);
-  if (mode === "landscape") return layoutLandscape(w, h);
-  return layoutPortrait(w, h);
+  const L = mode === "desktop" ? layoutDesktop(w, h)
+    : mode === "landscape" ? layoutLandscape(w, h)
+    : layoutPortrait(w, h);
+  L.showHaptics = showHaptics;
+  const chip = (x, y) => [x, y, 22, 22];
+  if (mode === "desktop") {
+    const [sx, sy, sw] = L.title;
+    L.hapticsChip = showHaptics ? chip(sx + sw - 70, sy + 6) : null;
+    L.soundChip = chip(sx + sw - (showHaptics ? 42 : 70), sy + 6);
+  } else {
+    const [tx, ty, tw] = L.topBar;
+    L.showHaptics = showHaptics;
+    L.hapticsChip = showHaptics ? chip(tx + tw - 70, ty + 5) : null;
+    L.soundChip = chip(tx + tw - (showHaptics ? 42 : 70), ty + 5);
+  }
+  return L;
 }
 
 function layoutDesktop(w, h) {
@@ -297,6 +310,16 @@ function drawBoardOverlays(cv, L, view) {
   }
   if (view.hoverSq != null && view.selected == null) fillCell(view.hoverSq, ["solid", "#FFFFFF", 0.05]);
 
+  // touch feedback: a square flashes when a finger lands on it. iOS has no
+  // Vibration API, so this is the feedback that always works.
+  const fx = view.pressFx;
+  if (fx && fx.sq != null && fx.k > 0.01) {
+    const [x, y, w] = cell(fx.sq);
+    cv.fill([["M", x, y], ["L", x + w, y], ["L", x + w, y + w], ["L", x, y + w], ["Z"]],
+      ["solid", "#FFFFFF", 0.20 * fx.k]);
+    cv.stroke(roundRect(x + 2.5, y + 2.5, w - 5, w - 5, 6), T.gold_hi, 2.4, 0.55 * fx.k);
+  }
+
   if (view.selected != null) {
     const [x, y, w] = fillCell(view.selected, ["solid", T.gold_hi, 0.15]);
     cv.gradBox = [x, y, x + w, y + w];
@@ -395,6 +418,41 @@ function evalBar(cv, [x, y, w, h], cp) {
   }
   cv.stroke(roundRect(x, y, w, h, h / 2), "#000000", 1.0, 0.5);
   cv.line(x + w / 2, y - 1, x + w / 2, y + h + 1, T.gold, 1.0, 0.5);
+}
+
+// ------------------------------------------------------------- toggles ------
+function drawToggle(cv, rect, kind, on) {
+  if (!rect) return;
+  const [x, y, w, h] = rect;
+  const cx = x + w / 2, cy = y + h / 2;
+  cv.rect(x, y, w, h, ["solid", "#000000", 0.30], 7);
+  cv.stroke(roundRect(x + 0.5, y + 0.5, w - 1, h - 1, 7),
+    on ? T.gold_soft : "#3A302A", 1, on ? 0.95 : 0.7);
+  const ink = on ? T.gold_hi : T.text_faint;
+  if (kind === "sound") {
+    cv.fill([["M", cx - 6, cy - 3], ["L", cx - 3.2, cy - 3], ["L", cx + 0.8, cy - 6.6],
+      ["L", cx + 0.8, cy + 6.6], ["L", cx - 3.2, cy + 3], ["L", cx - 6, cy + 3], ["Z"]],
+      ["solid", ink, 0.95]);
+    if (on) {
+      cv.stroke([["M", cx + 3.6, cy - 3.6], ["C", cx + 6.4, cy - 1.8, cx + 6.4, cy + 1.8,
+        cx + 3.6, cy + 3.6]], ink, 1.3, 0.9);
+      cv.stroke([["M", cx + 6, cy - 6.2], ["C", cx + 9.8, cy - 3.2, cx + 9.8, cy + 3.2,
+        cx + 6, cy + 6.2]], ink, 1.1, 0.55);
+    } else {
+      cv.line(cx + 2.4, cy - 5, cx + 8, cy + 5, ink, 1.5, 0.95);
+    }
+  } else {
+    cv.stroke(roundRect(cx - 3.6, cy - 6, 7.2, 12, 2), ink, 1.4, 0.95);
+    cv.stroke([["M", cx - 7.4, cy - 3], ["C", cx - 9.4, cy - 1, cx - 9.4, cy + 1,
+      cx - 7.4, cy + 3]], ink, 1.2, on ? 0.85 : 0.45);
+    cv.stroke([["M", cx + 7.4, cy - 3], ["C", cx + 9.4, cy - 1, cx + 9.4, cy + 1,
+      cx + 7.4, cy + 3]], ink, 1.2, on ? 0.85 : 0.45);
+  }
+}
+
+function drawToggles(cv, L, view) {
+  drawToggle(cv, L.soundChip, "sound", view.soundOn !== false);
+  if (L.showHaptics) drawToggle(cv, L.hapticsChip, "vibrate", view.hapticsOn !== false);
 }
 
 // --------------------------------------------------------- status wording ----
@@ -532,6 +590,7 @@ function drawSidebarDynamic(cv, L, view) {
     const labels = { new: "New game", undo: "Undo", flip: "Flip" };
     button(cv, L.buttons[id], labels[id], view.hoverButton === id, view.pressedButton === id);
   }
+  drawToggles(cv, L, view);
 
   const [dx, dy, dw, dh] = L.diff;
   const segW = dw / DIFF_LABELS.length;
@@ -671,6 +730,7 @@ function drawCompactDynamic(cv, L, view, scale) {
       view.pressedButton === id);
   }
   drawCompactDiff(cv, L, view, fs);
+  drawToggles(cv, L, view);
   if (L.players) drawCompactPlayers(cv, L, view, fs);
   if (L.moves) drawCompactMoves(cv, L, view, fs);
 }
@@ -708,8 +768,8 @@ export function paintApp(ctx, w, h, view, surfaceStore) {
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const L = layout(w, h);
-  const key = `chrome|${w}x${h}|${view.orientation}|${L.mode}`;
+  const L = layout(w, h, view.hapticsAvailable !== false);
+  const key = `chrome|${w}x${h}|${view.orientation}|${L.mode}|${L.showHaptics}`;
   let chrome = surfaceStore.get(key);
   if (!chrome) {
     chrome = newSurface(w, h);

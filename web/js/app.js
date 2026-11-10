@@ -4,6 +4,7 @@ import {
   outcome, san, sqIndex, sqName, toFen,
 } from "./chess.js";
 import { chooseMove, evaluate, LEVELS } from "./ai.js";
+import { Sound, Haptics } from "./audio.js";
 import { DIFF_LABELS, layout, paintApp, squareAt, squareRect } from "./scene.js";
 
 const COLOR_NAME = { w: "White", b: "Black" };
@@ -201,6 +202,8 @@ class Game {
     v.hint = "";
     v.lastMove = [mv.frm, mv.to];
     this.pendingAnim = [piece, mv.frm, mv.to, rookAnim];
+    this.lastMoveInfo = { capture: Boolean(mv.captured), castle: mv.castle || null,
+                          promo: mv.promo || null };
     this.sync();
     return this.sans[this.sans.length - 1];
   }
@@ -236,6 +239,29 @@ export function startApp(canvas) {
   const store = new Map();
   const game = new Game();
 
+  // ---- sound + touch feedback ------------------------------------------
+  const sound = new Sound(Sound.storedPreference());
+  const haptics = new Haptics();
+  game.view.soundOn = sound.enabled;
+  game.view.hapticsOn = haptics.enabled;
+  game.view.hapticsAvailable = haptics.available;
+
+  function feedback(kind) {
+    sound.play(kind);
+    haptics.bump(kind);
+  }
+
+  /** Which cue a completed move deserves. */
+  function cueForLastMove() {
+    const info = game.lastMoveInfo || {};
+    if (game.view.result) return game.view.result === "checkmate" ? "win" : "draw";
+    if (info.promo) return "promote";
+    if (game.view.inCheck) return "check";
+    if (info.castle) return "castle";
+    if (info.capture) return "capture";
+    return "move";
+  }
+
   // Dev/screenshot hooks, mirroring the desktop app's --fen and CHESS_AUTOPLAY:
   //   ?fen=<FEN>  ?difficulty=casual|club|master|human  ?flip=1
   //   ?moves=e2e4,e7e5   ?promote=e7e8q
@@ -256,7 +282,7 @@ export function startApp(canvas) {
          sqIndex(qp.get("moves").split(",").pop().slice(2, 4))] : null;
   }
   const probe = qp.get("probe") === "1";
-  let firstPaint = true, framesPainted = 0;
+  let firstPaint = true, framesPainted = 0, flashCount = 0;
 
   /** Automated visual assertion: sample the canvas so a headless run can prove
    *  something was actually painted (used by the screenshot harness). */
@@ -323,6 +349,12 @@ export function startApp(canvas) {
       else game.view.anim.t = t;
       requestDraw();
     }
+    if (game.view.pressFx) {
+      const e = (now - game.view.pressFx.start) / 150;
+      if (e >= 1) game.view.pressFx = null;
+      else game.view.pressFx.k = 1 - e;
+      requestDraw();
+    }
     if (game.view.checkSq != null && !game.view.result) {
       if (!pulseOn) { pulseOn = true; pulseStart = now; }
       const phase = ((now - pulseStart) % (PULSE_PERIOD * 1000)) / (PULSE_PERIOD * 1000);
@@ -348,6 +380,7 @@ export function startApp(canvas) {
   // ---- hit testing --------------------------------------------------------
   function hitButton(x, y) {
     if (!L) return null;
+    const hit = (r) => x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3];
     const promo = game.view.promotion;
     if (promo) {
       for (const [letter, [px, py, pw, ph]] of Object.entries(promo.rects || {})) {
@@ -355,6 +388,8 @@ export function startApp(canvas) {
       }
       return null;
     }
+    if (L.soundChip && hit(L.soundChip)) return "sound";
+    if (L.hapticsChip && hit(L.hapticsChip)) return "haptics";
     for (const [id, [bx, by, bw, bh]] of Object.entries(L.buttons)) {
       if (x >= bx && x <= bx + bw && y >= by && y <= by + bh) return id;
     }
@@ -371,8 +406,24 @@ export function startApp(canvas) {
 
   function activate(id) {
     log("action", id);
+    if (id === "sound") {
+      game.view.soundOn = sound.toggle();
+      if (game.view.soundOn) feedback("select");
+      requestDraw();
+      return;
+    }
+    if (id === "haptics") {
+      game.view.hapticsOn = haptics.toggle();
+      haptics.bump("select");
+      requestDraw();
+      return;
+    }
     if (id === "new") { cancelAnim(); game.newGame(); game.view.promotion = null; requestDraw(); }
-    else if (id === "undo") { cancelAnim(); if (game.undo()) { game.view.promotion = null; maybeAI(); } requestDraw(); }
+    else if (id === "undo") {
+      cancelAnim();
+      if (game.undo()) { game.view.promotion = null; feedback("undo"); maybeAI(); }
+      requestDraw();
+    }
     else if (id === "flip") { game.flip(); requestDraw(); }
     else if (id.startsWith("diff:")) { game.setDifficulty(id.slice(5)); requestDraw(); maybeAI(); }
     else if (id.startsWith("promo:")) {
@@ -383,6 +434,7 @@ export function startApp(canvas) {
   }
 
   function afterMove() {
+    feedback(cueForLastMove());
     const pending = game.pendingAnim;
     game.pendingAnim = null;
     if (pending) {
@@ -441,6 +493,8 @@ export function startApp(canvas) {
     if (game.view.thinking) return;
     const action = game.clickSquare(sq);
     log("click", sqName(sq), action.kind);
+    if (action.kind === "select") feedback("select");
+    else if (action.kind === "deselect" && game.view.hint) feedback("reject");
     if (action.kind === "promote") {
       game.view.promotion = { sq: action.sq, color: action.color, options: action.options, rects: {} };
       requestDraw();
@@ -453,10 +507,16 @@ export function startApp(canvas) {
 
   // ---- events -------------------------------------------------------------
   canvas.addEventListener("pointerdown", (ev) => {
+    sound.unlock();          // must happen inside the gesture, or audio is muted
     const rect = canvas.getBoundingClientRect();
     const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
     const hit = hitButton(x, y);
     if (hit) { game.view.pressedButton = hit; requestDraw(); }
+    const sq = hit ? null : squareUnder(x, y);
+    if (sq != null) {
+      game.view.pressFx = { sq, k: 1, start: performance.now() };
+      flashCount++;          // observable, unlike the 150 ms transient itself
+    }
     canvas.setPointerCapture(ev.pointerId);
   });
 
@@ -523,13 +583,14 @@ export function startApp(canvas) {
 
   // exposed for the automated harness (CDP clicks need viewport coordinates)
   const currentLayout = () => L || layout(Math.floor(canvas.clientWidth),
-                                          Math.floor(canvas.clientHeight));
+    Math.floor(canvas.clientHeight), game.view.hapticsAvailable !== false);
   const centerOf = (rect) => {
     const box = canvas.getBoundingClientRect();
     return [box.left + rect[0] + rect[2] / 2, box.top + rect[1] + rect[3] / 2];
   };
   window.__chess = {
     game, activate, onSquare, paint: () => requestDraw(), ready: true,
+    audio: sound, haptics,
     squareCenter: (sq) => centerOf(squareRect(currentLayout(), sq, game.view.orientation)),
     buttonCenter: (id) => centerOf(currentLayout().buttons[id]),
     diffCenter: (index) => {
@@ -555,6 +616,10 @@ export function startApp(canvas) {
       moves: currentLayout().moves,
       viewport: [canvas.clientWidth, canvas.clientHeight],
       dpr: window.devicePixelRatio,
+      soundOn: game.view.soundOn, hapticsOn: game.view.hapticsOn,
+      hapticsAvailable: game.view.hapticsAvailable,
+      cues: sound.played.slice(), lastHaptic: haptics.last, flashes: flashCount,
+      soundChip: currentLayout().soundChip, hapticsChip: currentLayout().hapticsChip,
     }),
     pixels: () => {
       const w = canvas.width, h = canvas.height;

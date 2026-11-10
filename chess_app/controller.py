@@ -27,6 +27,7 @@ class Game:
         self.history: list[State] = []
         self.sans: list[str] = []
         self.captured = {WHITE: [], BLACK: []}
+        self.last_move_info: dict = {}
         self.result: tuple[str | None, str] | None = None
         self.pending_anim: tuple | None = None
         self._sync()
@@ -188,6 +189,8 @@ class Game:
                 rook_anim = (rook, 56 if mover == WHITE else 0,
                              59 if mover == WHITE else 3)
 
+        self.last_move_info = {"capture": bool(mv.captured), "castle": mv.castle,
+                               "promo": mv.promo}
         self.state = apply_move(self.state, mv)
         log.info("move %d%s. %s   %s→%s%s%s%s",
                  self.history[-1].fullmove, "" if mover == WHITE else "",

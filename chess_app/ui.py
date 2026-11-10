@@ -75,6 +75,7 @@ class View:
     check_replies: int = 0                          # legal replies available
     check_all_king: bool = False                    # only king moves can answer
     hint: str = ""                                  # transient explanation
+    sound_on: bool = True                           # speaker toggle state
 
 
 # --------------------------------------------------------------------------- #
@@ -118,6 +119,8 @@ def layout(w: int, h: int) -> dict:
     for i, (bid, label) in enumerate((("new", "New game"), ("undo", "Undo"), ("flip", "Flip"))):
         L["buttons"][bid] = (sx + i * (bw + btn_gap), row_y, bw, btn_h)
     L["moves"] = (sx, y, sw, row_y - 14 - y)
+    # speaker toggle, in the title row
+    L["sound_chip"] = (sx + sw - 26, sy + 6, 22, 22)
     return L
 
 

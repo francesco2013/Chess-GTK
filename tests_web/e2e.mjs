@@ -206,7 +206,58 @@ try {
   await cdp.send("Emulation.clearDeviceMetricsOverride");
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
 
-  // ---- 9. console hygiene ------------------------------------------------
+  // ---- 9. sound + touch feedback -----------------------------------------
+  // Record vibration calls before the page boots, then prove a tap both buzzes
+  // (where the Vibration API exists) and, always, flashes the square.
+  await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `window.__vibes = [];
+             if (navigator.vibrate) {
+               const orig = navigator.vibrate.bind(navigator);
+               navigator.vibrate = (p) => { window.__vibes.push(p); return orig(p); };
+             }`,
+  });
+  await emulate(390, 844, 3);
+  s = await stats();
+  check("sound and vibration toggles are on screen",
+    inside(s.soundChip, 390, 844) && inside(s.hapticsChip, 390, 844));
+  check("toggles are properly sized",
+    s.soundChip[2] >= 20 && s.hapticsChip[2] >= 20);
+
+  const cuesBefore = s.cues.length;
+  const flashesBefore = s.flashes;
+  await tapSq("d2");
+  s = await stats();
+  check("picking up a piece plays a cue", s.cues.length > cuesBefore &&
+    s.cues[s.cues.length - 1] === "select", JSON.stringify(s.cues));
+  check("the tap flashes the square", s.flashes === flashesBefore + 1,
+    `${s.flashes - flashesBefore} flashes`);
+
+  await tapSq("d4");
+  await sleep(150);
+  s = await stats();
+  check("a move plays a cue", s.cues.includes("move"), JSON.stringify(s.cues));
+  const vibes = await evaluate(cdp, "window.__vibes");
+  check("a tap vibrates where the API exists",
+    Array.isArray(vibes) && vibes.length > 0, JSON.stringify(vibes));
+
+  // muting must silence everything without breaking play
+  const chip = s.soundChip;
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart", touchPoints: [{ x: chip[0] + chip[2] / 2, y: chip[1] + chip[3] / 2, id: 1 }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await sleep(200);
+  s = await stats();
+  check("the sound toggle switches off", s.soundOn === false);
+  const mutedFrom = s.cues.length;
+  await tapSq("b1");
+  await tapSq("c3");
+  await sleep(300);
+  s = await stats();
+  check("muting stops new cues", s.cues.length === mutedFrom,
+    `${s.cues.length - mutedFrom} cues while muted`);
+  check("muted play still works", s.sans.length >= 3, JSON.stringify(s.sans));
+
+  // ---- 10. console hygiene -----------------------------------------------
   const errors = cdp.logs.filter((l) => l.type === "error" || l.type === "exception");
   check("no console errors during the run", errors.length === 0,
     errors.map((e) => e.text).join(" | ").slice(0, 300));

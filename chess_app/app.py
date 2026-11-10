@@ -24,6 +24,7 @@ from .cairo_backend import CairoCanvas, PaintCache  # noqa: E402
 from .chesslib import sq_name  # noqa: E402
 from .controller import Game  # noqa: E402
 from .ui import layout, square_at  # noqa: E402
+from .sound import Sound  # noqa: E402
 from .ui_sidebar import DIFF_LABELS, paint_app  # noqa: E402
 
 APP_ID = "io.github.obsidianivory.Chess"
@@ -60,7 +61,16 @@ class ChessWindow(Gtk.ApplicationWindow):
 
         opts = opts or {}
         self.game = Game(difficulty=opts.get("difficulty") or "club")
-        self.layout: dict | None = None
+
+        # Sound is generated on first use and played out-of-band; a machine with
+        # no audio player simply stays silent (see chess_app/sound.py).
+        sound_on = Sound.stored_preference() and not opts.get("mute")
+        self.sound = Sound(enabled=sound_on)
+        self.game.view.sound_on = self.sound.enabled
+        if self.sound.player:
+            log.info("audio: cues played via %s (sound %s)",
+                     self.sound.player, "on" if sound_on else "muted")
+        self._layout_cache: dict | None = None
         self._anim_start = 0.0
         self._anim_timer = 0
         self._pulse_timer = 0
@@ -203,6 +213,11 @@ class ChessWindow(Gtk.ApplicationWindow):
                 if px <= x <= px + pw and py <= y <= py + ph:
                     return f"promo:{letter}"
             return None                     # modal: nothing else is hittable
+        chip = L.get("sound_chip")
+        if chip:
+            cx, cy, cw, ch = chip
+            if cx <= x <= cx + cw and cy <= y <= cy + ch:
+                return "sound"
         for bid, (bx, by, bw, bh) in L.get("buttons", {}).items():
             if bx <= x <= bx + bw and by <= y <= by + bh:
                 return bid
@@ -284,12 +299,19 @@ class ChessWindow(Gtk.ApplicationWindow):
         elif bid == "undo":
             self._cancel_anim()
             self.game.undo()
+            self.sound.play("undo")
             v.promotion = None
             self._sync_pulse()
             self._redraw()
             self._maybe_ai()
         elif bid == "flip":
             self.game.flip()
+            self._redraw()
+        elif bid == "sound":
+            v.sound_on = self.sound.toggle()
+            log.info("sound %s", "on" if v.sound_on else "muted")
+            if v.sound_on:
+                self.sound.play("select")
             self._redraw()
         elif bid.startswith("diff:"):
             self.game.set_difficulty(bid.split(":", 1)[1])
@@ -327,6 +349,10 @@ class ChessWindow(Gtk.ApplicationWindow):
         if kind == "moved":
             self._after_move()
             return
+        if kind == "select":
+            self.sound.play("select")
+        elif kind == "deselect" and v.hint:
+            self.sound.play("reject")
         self._flash_hint()
         self._redraw()
 
@@ -391,6 +417,9 @@ class ChessWindow(Gtk.ApplicationWindow):
         if name in ("u", "U"):
             self._activate("undo")
             return True
+        if name in ("m", "M"):
+            self._activate("sound")
+            return True
         if name in ("f", "F"):
             self._activate("flip")
             return True
@@ -414,7 +443,23 @@ class ChessWindow(Gtk.ApplicationWindow):
         return False
 
     # -- move plumbing ------------------------------------------------------ #
+    def _cue_for_last_move(self) -> str:
+        info = getattr(self.game, "last_move_info", None) or {}
+        v = self.game.view
+        if v.result:
+            return "win" if self.game.result and self.game.result[1] == "checkmate" else "draw"
+        if info.get("promo"):
+            return "promote"
+        if v.in_check:
+            return "check"
+        if info.get("castle"):
+            return "castle"
+        if info.get("capture"):
+            return "capture"
+        return "move"
+
     def _after_move(self) -> None:
+        self.sound.play(self._cue_for_last_move())
         pending = self.game.pending_anim
         self._sync_pulse()
         if pending:
@@ -600,12 +645,14 @@ def cairo_bridge_error() -> str | None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="chess", description="Chess — Obsidian & Ivory",
-        epilog="Shortcuts: N new game · U undo · F flip · Esc deselect")
+        epilog="Shortcuts: N new game · U undo · F flip · M mute · Esc deselect")
     parser.add_argument("--fen", help="start from a FEN position")
     parser.add_argument("--difficulty", choices=("casual", "club", "master"),
                         help="engine strength")
     parser.add_argument("--mode", choices=("ai", "human"),
                         help="opponent or two players")
+    parser.add_argument("--mute", action="store_true",
+                        help="start with sound off (the M key toggles it)")
     parser.add_argument("--flip", action="store_true", help="start with black at the bottom")
     parser.add_argument("--debug", action="store_true",
                         help="verbose logging (default): every click, move and error")
@@ -641,7 +688,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     opts = {"fen": args.fen, "difficulty": args.difficulty,
-            "mode": args.mode, "flip": args.flip}
+            "mode": args.mode, "flip": args.flip, "mute": args.mute}
     log.info("starting %s (args=%s)", __version__, vars(args))
     try:
         code = ChessApp(opts).run([sys.argv[0], *rest])

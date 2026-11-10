@@ -98,6 +98,36 @@ def draw_chrome(cv: Canvas, w: int, h: int, L: dict, view: View) -> None:
 # --------------------------------------------------------------------------- #
 #  Widgets
 # --------------------------------------------------------------------------- #
+def _sound_chip(cv: Canvas, L: dict, view: View) -> None:
+    """Speaker toggle: muted state is a struck-through cone."""
+    rect = L.get("sound_chip")
+    if not rect:
+        return
+    x, y, w, h = rect
+    on = getattr(view, "sound_on", True)
+    cx, cy = x + w / 2, y + h / 2
+    rr = 6.0
+    cv.rect(x, y, w, h, ("solid", "#000000", 0.30), radius=rr)
+    cv.stroke([("M", x + rr, y), ("L", x + w - rr, y), ("L", x + w, y + rr),
+               ("L", x + w, y + h - rr), ("L", x + w - rr, y + h),
+               ("L", x + rr, y + h), ("L", x, y + h - rr), ("L", x, y + rr), ("Z",)],
+              THEME["gold_soft"] if on else "#3A302A", 1.0, alpha=0.95 if on else 0.7)
+    ink = THEME["gold_hi"] if on else THEME["text_faint"]
+    cv.fill([("M", cx - 5.5, cy - 2.6), ("L", cx - 3.0, cy - 2.6),
+             ("L", cx + 0.6, cy - 6.0), ("L", cx + 0.6, cy + 6.0),
+             ("L", cx - 3.0, cy + 2.6), ("L", cx - 5.5, cy + 2.6), ("Z",)],
+            ("solid", ink, 0.95))
+    if on:
+        cv.stroke([("M", cx + 3.4, cy - 3.2),
+                   ("C", cx + 6.0, cy - 1.6, cx + 6.0, cy + 1.6, cx + 3.4, cy + 3.2)],
+                  ink, 1.3, alpha=0.9, closed=False)
+        cv.stroke([("M", cx + 5.8, cy - 5.8),
+                   ("C", cx + 9.4, cy - 3.0, cx + 9.4, cy + 3.0, cx + 5.8, cy + 5.8)],
+                  ink, 1.1, alpha=0.55, closed=False)
+    else:
+        cv.line(cx + 2.0, cy - 4.6, cx + 7.6, cy + 4.6, ink, 1.5, 0.95)
+
+
 def _button(cv: Canvas, rect, label, hover=False, pressed=False):
     x, y, w, h = rect
     if pressed:
@@ -285,6 +315,9 @@ def draw_sidebar_dynamic(cv: Canvas, L: dict, view: View) -> None:
     for bid, label in (("new", "New game"), ("undo", "Undo"), ("flip", "Flip")):
         _button(cv, L["buttons"][bid], label, hover=view.hover_button == bid,
                 pressed=view.pressed_button == bid)
+
+    # ---- sound toggle ------------------------------------------------------ #
+    _sound_chip(cv, L, view)
 
     # ---- difficulty / mode segmented control ------------------------------ #
     dx, dy, dw, dh = L["diff"]

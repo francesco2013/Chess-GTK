@@ -10,6 +10,7 @@ explicit, reversible (``_STUB_PATCH.stop()``) and leaves no module behind.
 """
 import os
 import sys
+import tempfile
 import types
 import unittest.mock as mock
 
@@ -121,6 +122,10 @@ win._pulse_timer = 0
 win._pulse_start = 0.0
 win._cursor = "default"
 win._cache = None
+# A real Sound bound to a throwaway directory: the permissive GTK stub would
+# otherwise answer `win.sound` with a fresh _Mock on every access.
+from chess_app.sound import Sound                       # noqa: E402
+win.sound = Sound(enabled=True, state_dir=tempfile.mkdtemp(prefix="chess-sound-smoke-"))
 win._closing = False
 win._frames = type("T", (), {"should_log": lambda self, force=False: False})()
 win._draw_count = 0
@@ -251,6 +256,48 @@ win.game.view.hover_sq = -1
 win._on_motion(None, 500, 400)
 check("hover repaints again afterwards", win.area.draws > before)
 
+
+# ---- sound wiring ---------------------------------------------------------
+# The cue that a move deserves, and that the speaker chip actually toggles.
+played = []
+win.sound.play = lambda kind: (played.append(kind), True)[1]
+
+win.game.view.result = None
+win.game.view.in_check = False
+win.game.last_move_info = {}
+check("quiet cue for a normal move", win._cue_for_last_move() == "move")
+win.game.last_move_info = {"capture": True}
+check("capture has its own cue", win._cue_for_last_move() == "capture")
+win.game.last_move_info = {"promo": "Q"}
+check("promotion has its own cue", win._cue_for_last_move() == "promote")
+win.game.last_move_info = {"castle": "K"}
+check("castling has its own cue", win._cue_for_last_move() == "castle")
+win.game.last_move_info = {"capture": True}
+win.game.view.in_check = True
+check("check takes precedence over capture", win._cue_for_last_move() == "check")
+win.game.view.result = "checkmate"
+win.game.result = ("w", "checkmate")
+check("mate plays the win cue", win._cue_for_last_move() == "win")
+win.game.result = (None, "stalemate")
+check("draw plays the draw cue", win._cue_for_last_move() == "draw")
+win.game.view.result = None
+win.game.view.in_check = False
+
+win.game.view.sound_on = True
+win.sound.enabled = True
+played.clear()
+win._activate("sound")
+check("speaker chip mutes", win.game.view.sound_on is False)
+check("muting persists through the engine object", win.sound.enabled is False)
+win._activate("sound")
+check("speaker chip unmutes", win.game.view.sound_on is True)
+check("unmuting is audible again", played == ["select"], str(played))
+
+# the chip is inside the sidebar and hit-testable
+chip = win.layout["sound_chip"] if win.layout else layout(1240, 860)["sound_chip"]
+check("sound chip has a hit rect", len(chip) == 4 and chip[2] == 22)
+check("sound chip is hit-tested",
+      win._hit_button(chip[0] + chip[2] / 2, chip[1] + chip[3] / 2) == "sound")
 
 _STUB_PATCH.stop()   # remove the stubs again; nothing is left behind
 

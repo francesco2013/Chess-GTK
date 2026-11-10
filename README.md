@@ -54,7 +54,7 @@ scale, so HiDPI stays crisp; all caches are bounded and cleared on close.
 **Option 1 — the .deb** (double-click, or one command):
 
 ```bash
-sudo apt install ./dist/chess-obsidian-ivory_1.3.2_all.deb
+sudo apt install ./dist/chess-obsidian-ivory_1.4.0_all.deb
 ```
 
 > Use **`apt`**, not `dpkg -i`: plain dpkg does not install dependencies and
@@ -197,6 +197,40 @@ Details that make it usable on a handset:
 | `?flip=1` | black at the bottom |
 | `?moves=e2e4,e7e5` | replay moves on load |
 | `?probe=1` | log a pixel census after each paint |
+
+## Sound
+
+Both builds make their own sound; no audio files are shipped or downloaded.
+
+- **Desktop** — cues are synthesised once into 44.1 kHz mono WAVs under
+  `~/.local/state/chess-obsidian-ivory/sounds/` and handed to whichever player
+  is installed (`paplay`, `pw-play`, `aplay`, `ffplay` or `play`). Playback runs
+  in a short-lived subprocess, so a move never waits for audio. If no player is
+  found the game runs silently and the debug log says so — sound is never a
+  hard dependency. Toggle with the speaker chip in the sidebar or the `M` key;
+  `--mute` starts silent. The choice is remembered in `settings.json`.
+- **Browser** — the same cues are synthesised live with the Web Audio API, so
+  they start on the first tap or click (browsers require a gesture). Toggle
+  with the speaker chip.
+
+| Cue | When |
+|---|---|
+| move / capture / castle | a piece is set down, taken, or the king castles |
+| check | the move gives check (takes precedence over capture) |
+| promote | a pawn is promoted |
+| win / draw | checkmate, or any drawn result |
+| select / reject / undo | picking a piece up, a move that cannot be played, undo |
+
+## Touch feedback
+
+On phones and tablets a tap gets a response even before the move resolves:
+
+- the touched square **flashes** for 150 ms (this is the feedback that always
+  works — iOS Safari has no Vibration API);
+- **haptics** on Android, with patterns per event: a short tick for selecting, a
+  firmer buzz for a capture, a triple pulse for check, longer for a win;
+- buttons show a pressed state, and the vibrate chip hides itself on platforms
+  that cannot vibrate.
 
 ## Debug logging
 
