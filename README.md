@@ -54,7 +54,7 @@ scale, so HiDPI stays crisp; all caches are bounded and cleared on close.
 **Option 1 — the .deb** (double-click, or one command):
 
 ```bash
-sudo apt install ./dist/chess-obsidian-ivory_1.3.1_all.deb
+sudo apt install ./dist/chess-obsidian-ivory_1.3.2_all.deb
 ```
 
 > Use **`apt`**, not `dpkg -i`: plain dpkg does not install dependencies and
@@ -159,6 +159,34 @@ engine's reply, undoing, flipping, promoting, and asserting the check, mate and
 stalemate states — then checks that a HiDPI viewport still lays out and that no
 console errors were raised. `?probe=1` prints a pixel census so a headless run
 can prove the canvas was actually painted.
+
+### Phones and tablets
+
+The browser build has three layouts and picks one from the viewport, so the same
+URL works on a desktop, a tablet and a phone:
+
+| Viewport | Layout |
+|---|---|
+| ≥ 900 × 600 | desktop: board beside the full sidebar |
+| taller than wide | portrait: header strip, full-width board, big buttons, strength selector, player rows, growing move card |
+| wider than tall | landscape: board on the left, slim control column on the right |
+
+Details that make it usable on a handset:
+
+- **The board is always square and as wide as the screen**, with the frame and
+  rank/file labels kept inside the viewport — nothing is clipped.
+- **Tap targets are at least 44 px** (buttons 46 px), and every control is
+  reachable without scrolling: the canvas is the whole page.
+- **No hover state on touch.** The hover ring is only enabled for devices that
+  report a fine pointer, so a tap never leaves a square looking pre-selected.
+- **Capture rows and the move card come back** in place of the desktop sidebar:
+  pieces taken, material swing, and a move card that grows as the game goes on
+  (it is dropped entirely on very short screens rather than being squashed).
+- **Safe-area aware.** `viewport-fit=cover` plus `env(safe-area-inset-*)` keep
+  the board clear of notches and the home indicator; the layout measures the
+  safe area instead of painting under system chrome.
+- **Rotation and toolbar changes** trigger a relayout (ResizeObserver plus
+  `visualViewport`), and `100dvh` avoids the classic mobile 100vh overflow.
 
 ### Dev URLs
 

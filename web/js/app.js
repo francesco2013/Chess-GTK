@@ -304,8 +304,10 @@ export function startApp(canvas) {
 
   function resize() {
     const dpr = window.devicePixelRatio || 1;
-    const w = Math.max(640, Math.floor(canvas.clientWidth));
-    const h = Math.max(420, Math.floor(canvas.clientHeight));
+    // Use the real viewport: forcing a minimum width pushed the sidebar off the
+    // right edge on phones instead of switching to the compact layout.
+    const w = Math.max(120, Math.floor(canvas.clientWidth));
+    const h = Math.max(120, Math.floor(canvas.clientHeight));
     canvas.width = Math.floor(w * dpr);
     canvas.height = Math.floor(h * dpr);
     store.clear();
@@ -463,6 +465,7 @@ export function startApp(canvas) {
     const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
     const pressed = game.view.pressedButton;
     game.view.pressedButton = null;
+    if (!hoverCapable) game.view.hoverSq = null;
     const hit = hitButton(x, y);
     if (pressed && hit === pressed) { activate(hit); return; }
     if (game.view.promotion) { requestDraw(); return; }
@@ -472,7 +475,10 @@ export function startApp(canvas) {
     onSquare(sq);
   });
 
+  const hoverCapable = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+
   canvas.addEventListener("pointermove", (ev) => {
+    if (!hoverCapable) return;      // touch: no sticky hover highlight after a tap
     const rect = canvas.getBoundingClientRect();
     const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
     let changed = false;
@@ -483,6 +489,8 @@ export function startApp(canvas) {
     canvas.style.cursor = hit || (sq != null && game.own(sq)) ? "pointer" : "default";
     if (changed && !game.view.thinking) requestDraw();
   });
+
+  canvas.addEventListener("contextmenu", (ev) => ev.preventDefault());
 
   canvas.addEventListener("pointerleave", () => {
     game.view.hoverSq = null;
@@ -506,6 +514,9 @@ export function startApp(canvas) {
   });
 
   new ResizeObserver(resize).observe(canvas);
+  window.addEventListener("resize", resize);
+  window.addEventListener("orientationchange", () => setTimeout(resize, 120));
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
   resize();
   requestAnimationFrame(frame);
   log("ready", game.view.status);
@@ -537,6 +548,13 @@ export function startApp(canvas) {
       hint: game.view.hint, orientation: game.view.orientation,
       result: game.view.result, promotion: Boolean(game.view.promotion),
       square: currentLayout().sq, frames: framesPainted,
+      // geometry for the mobile layout assertions
+      mode: currentLayout().mode,
+      board: currentLayout().board,
+      buttons: currentLayout().buttons,
+      moves: currentLayout().moves,
+      viewport: [canvas.clientWidth, canvas.clientHeight],
+      dpr: window.devicePixelRatio,
     }),
     pixels: () => {
       const w = canvas.width, h = canvas.height;

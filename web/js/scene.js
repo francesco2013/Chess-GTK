@@ -14,7 +14,21 @@ const MODE_NAME = { casual: "Casual", club: "Club", master: "Master" };
 const VALUE = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0 };
 
 // ------------------------------------------------------------------ layout ----
+/** Phones get their own layout: a desktop sidebar next to a full-size board
+ *  simply does not fit, and the board must stay square and tappable. */
+export function pickMode(w, h) {
+  if (w >= 900 && h >= 600) return "desktop";
+  return w > h ? "landscape" : "portrait";
+}
+
 export function layout(w, h) {
+  const mode = pickMode(w, h);
+  if (mode === "desktop") return layoutDesktop(w, h);
+  if (mode === "landscape") return layoutLandscape(w, h);
+  return layoutPortrait(w, h);
+}
+
+function layoutDesktop(w, h) {
   const sidebarW = Math.max(296, Math.min(392, Math.floor(w * 0.295)));
   const gap = 30;
   const availH = h - 2 * PAD;
@@ -25,7 +39,7 @@ export function layout(w, h) {
   const by = PAD + Math.floor((availH - board) / 2);
   const frame = Math.max(10, Math.round(sq * 0.205));
   const L = {
-    w, h, sq,
+    w, h, sq, mode: "desktop",
     board: [bx, by, board, board],
     frame: [bx - frame, by - frame, board + 2 * frame, board + 2 * frame],
     frameW: frame,
@@ -49,6 +63,96 @@ export function layout(w, h) {
     L.buttons[id] = [sx + i * (bw + btnGap), rowY, bw, btnH];
   });
   L.moves = [sx, y, sw, rowY - 14 - y];
+  return L;
+}
+
+
+
+function layoutPortrait(w, h) {
+  const pad = Math.max(10, Math.round(Math.min(w, h) * 0.026));
+  const gap = Math.round(pad * 0.8);
+  const topH = Math.max(40, Math.round(Math.min(w, h) * 0.058));
+  const btnH = 46;                 // comfortable thumb target
+  const diffH = 38;
+  // Everything except the board and the move strip.
+  const fixed = pad + topH + gap + gap + btnH + gap + diffH + pad;
+  const sqW = Math.floor((w - 2 * pad) / 8);
+  const sqH = Math.floor((h - fixed - 56) / 8);
+  const sq = Math.max(26, Math.min(sqW, sqH));
+  const board = sq * 8;
+  const bx = Math.round((w - board) / 2);
+  const frameW = Math.max(5, Math.round(sq * 0.16));
+  // the frame is drawn outside the board rect, so reserve room for it
+  const boardY = pad + topH + gap + frameW;
+
+  const L = {
+    w, h, sq, mode: "portrait", compact: true, buttons: {},
+    board: [bx, boardY, board, board],
+    frameW,
+    topBar: [pad, pad, w - 2 * pad, topH],
+  };
+  L.frame = [bx - frameW, boardY - frameW, board + 2 * frameW, board + 2 * frameW];
+
+  let y = boardY + board + gap;
+  L.btnRow = [pad, y, w - 2 * pad, btnH];
+  const bw = (L.btnRow[2] - 16) / 3;
+  [["new", "New"], ["undo", "Undo"], ["flip", "Flip"]].forEach(([id, label], i) => {
+    L.buttons[id] = [pad + i * (bw + 8), y, bw, btnH];
+    L.buttons[id].label = label;
+  });
+  y += btnH + gap;
+  L.diff = [pad, y, w - 2 * pad, diffH];
+  y += diffH + gap;
+
+  // Captured material is worth the space on a phone, where the desktop's big
+  // sidebar is gone: two compact player rows, then the move list takes the rest.
+  const playersH = 62;
+  L.players = (h - y - pad) >= playersH + 46 ? [pad, y, w - 2 * pad, playersH] : null;
+  if (L.players) y += playersH + gap;
+  const rest = h - y - pad;
+  L.moves = rest >= 46 ? [pad, y, w - 2 * pad, rest] : null;   // drop it on short screens
+  return L;
+}
+
+// --- landscape phone: square board left, slim controls right -----------------
+function layoutLandscape(w, h) {
+  const pad = Math.max(8, Math.round(Math.min(w, h) * 0.03));
+  const gap = Math.round(pad * 0.9);
+  const sideW = Math.max(196, Math.min(340, Math.round(w * 0.32)));
+  const availW = w - 2 * pad - sideW - gap;
+  const sq = Math.max(26, Math.min(Math.floor(availW / 8), Math.floor((h - 2 * pad) / 8)));
+  const board = sq * 8;
+  const frameW = Math.max(5, Math.round(sq * 0.16));
+  const bx = pad;
+  const by = pad + Math.floor((h - 2 * pad - board) / 2);
+
+  const L = { w, h, sq, mode: "landscape", compact: true, buttons: {},
+              board: [bx, by, board, board], frameW };
+  L.frame = [bx - frameW, by - frameW, board + 2 * frameW, board + 2 * frameW];
+
+  const sx = bx + board + frameW + gap;
+  L.sidebar = [sx, pad, w - sx - pad, h - 2 * pad];
+  const [x, y, sw, sh] = L.sidebar;
+  const topH = Math.min(60, Math.max(46, Math.round(sh * 0.18)));
+  L.topBar = [x, y, sw, topH];
+
+  const btnH = Math.max(40, Math.min(50, Math.round(sh * 0.13)));
+  let cy = y + topH + 8;
+  L.btnRow = [x, cy, sw, btnH];
+  const bw = (sw - 16) / 3;
+  [["new", "New"], ["undo", "Undo"], ["flip", "Flip"]].forEach(([id, label], i) => {
+    L.buttons[id] = [x + i * (bw + 8), cy, bw, btnH];
+    L.buttons[id].label = label;
+  });
+  cy += btnH + 8;
+  const diffH = Math.max(30, Math.round(sh * 0.1));
+  L.diff = [x, cy, sw, diffH];
+  cy += diffH + 10;
+  const playersH = Math.min(64, Math.round(sh * 0.17));
+  L.players = (y + sh - cy) >= playersH + 40 ? [x, cy, sw, playersH] : null;
+  if (L.players) cy += playersH + 8;
+  const rest = y + sh - cy;
+  L.moves = rest >= 44 ? [x, cy, sw, rest] : null;
   return L;
 }
 
@@ -157,11 +261,12 @@ function drawBoardStatic(cv, L, view) {
   const label = "#D8C7A6";
   for (let i = 0; i < 8; i++) {
     const f = view.orientation === "w" ? i : 7 - i;
+    const labSize = Math.max(9, sq * 0.16);
     tracked(cv, bx + i * sq + sq / 2, by + board + fwp * 0.14, FILES[f],
-      sq * 0.16, label, sq * 0.02, "mt", "bold", "sans", 0.62);
+      labSize, label, sq * 0.02, "mt", "bold", "sans", 0.62);
     const rank = view.orientation === "w" ? 8 - i : i + 1;
     tracked(cv, bx - fwp * 0.44, by + i * sq + sq / 2 + sq * 0.015, String(rank),
-      sq * 0.16, label, 0, "rm", "bold", "sans", 0.62);
+      labSize, label, 0, "rm", "bold", "sans", 0.62);
   }
 }
 
@@ -292,6 +397,36 @@ function evalBar(cv, [x, y, w, h], cp) {
   cv.line(x + w / 2, y - 1, x + w / 2, y + h + 1, T.gold, 1.0, 0.5);
 }
 
+// --------------------------------------------------------- status wording ----
+const CHECK_INK = "#ED7A5C";
+
+/** One source of truth for the headline both layouts display. */
+function statusText(view) {
+  const name = view.state.turn === "w" ? "White" : "Black";
+  const chip = view.mode === "human" ? "2 PLAYERS"
+    : (MODE_NAME[view.difficulty] || "Club").toUpperCase();
+  let headline, sub, col, tag = chip;
+  if (view.result) {
+    return { headline: view.resultHeadline || "Game over",
+             sub: view.resultDetail || view.subtitle, col: T.gold_hi, chip: null };
+  }
+  if (view.inCheck) {
+    headline = `${name} is in check`;
+    const n = view.checkReplies || 0;
+    sub = `${n} legal repl${n === 1 ? "y" : "ies"} — ` +
+      (view.checkAllKing ? "the king must move" : "move the king, block, or capture");
+    col = CHECK_INK;
+  } else if (view.thinking) {
+    headline = "Thinking"; sub = "searching…"; col = T.text_dim;
+  } else {
+    headline = `${name} to move`;
+    sub = view.subtitle || `Move ${view.state.fullmove}`;
+    col = T.text;
+  }
+  if (view.hint) { sub = view.hint; tag = null; }
+  return { headline, sub, col, chip: tag };
+}
+
 function drawSidebarStatic(cv, L, view) {
   const [sx, sy, sw] = L.sidebar;
   tracked(cv, sx + 2, sy + 2, "CHESS", 27, T.text, 5.5, "lt", "bold", "serif");
@@ -315,30 +450,7 @@ function drawSidebarDynamic(cv, L, view) {
   const mover = view.state.turn;
   drawPiece(cv, mover === "w" ? "K" : "k", tx + 12, ty + 11, 54, { shadow: false });
 
-  const name = mover === "w" ? "White" : "Black";
-  const CHECK_INK = "#ED7A5C";
-  let headline, sub, col, chip = null;
-  if (view.result) {
-    headline = view.resultHeadline || "Game over";
-    sub = view.resultDetail || view.subtitle;
-    col = T.gold_hi;
-  } else if (view.inCheck) {
-    headline = `${name} is in check`;
-    const n = view.checkReplies || 0;
-    sub = `${n} legal repl${n === 1 ? "y" : "ies"} — ` +
-      (view.checkAllKing ? "the king must move" : "move the king, block, or capture");
-    col = CHECK_INK;
-    chip = view.mode === "human" ? "2 PLAYERS" : (MODE_NAME[view.difficulty] || "Club").toUpperCase();
-  } else if (view.thinking) {
-    headline = "Thinking"; sub = "searching…"; col = T.text_dim;
-    chip = view.mode === "human" ? "2 PLAYERS" : (MODE_NAME[view.difficulty] || "Club").toUpperCase();
-  } else {
-    headline = `${name} to move`;
-    sub = view.subtitle || `Move ${view.state.fullmove}`;
-    col = T.text;
-    chip = view.mode === "human" ? "2 PLAYERS" : (MODE_NAME[view.difficulty] || "Club").toUpperCase();
-  }
-  if (view.hint) { sub = view.hint; chip = null; }
+  const { headline, sub, col, chip } = statusText(view);
 
   let size = 16.5;
   const limit = tw - 90;
@@ -438,9 +550,134 @@ function drawSidebarDynamic(cv, L, view) {
   });
 }
 
+// ------------------------------------------------------------ phone layouts ----
+function drawCompactStatic(cv, L, view) {
+  panel(cv, L.topBar, 12);
+  panel(cv, L.diff, 10, "#171310", "#100D0C");
+  if (L.players) panel(cv, L.players, 10, "#1E1814", "#141110", "#2E241D");
+
+}
+
+function drawCompactDiff(cv, L, view, fs) {
+  const [dx, dy, dw, dh] = L.diff;
+  const segW = dw / DIFF_LABELS.length;
+  const isHuman = view.mode === "human";
+  DIFF_LABELS.forEach(([key, label], i) => {
+    const rx = dx + i * segW;
+    const sel = key === "human" ? isHuman : (!isHuman && view.difficulty === key);
+    if (sel) {
+      cv.rect(rx + 3, dy + 3, segW - 6, dh - 6, ["solid", T.gold, 0.16], 8);
+      cv.stroke([["M", rx + 10, dy + dh - 4], ["L", rx + segW - 10, dy + dh - 4]],
+        T.gold_hi, 1.6, 0.7);
+    }
+    const hovered = view.hoverButton === `diff:${key}`;
+    tracked(cv, rx + segW / 2, dy + dh / 2 - fs(5), label.toUpperCase(), fs(9.5),
+      sel ? T.gold_hi : hovered ? T.text : T.text_faint, 1.3, "mt", sel ? "bold" : "normal");
+  });
+}
+
+/** Two compact player rows: name, pieces taken, material swing, turn marker. */
+function drawCompactPlayers(cv, L, view, fs) {
+  const [px, py, pw, ph] = L.players;
+  const rowH = Math.round(ph / 2);
+  let rows = [["b", py], ["w", py + rowH]];
+  if (view.orientation === "b") rows = [["w", py], ["b", py + rowH]];
+  const adv = { w: material(view, "w"), b: material(view, "b") };
+  for (const [color, ry] of rows) {
+    const isTurn = color === view.state.turn && !view.result;
+    if (isTurn) {
+      cv.rect(px + 1, ry + 1, pw - 2, rowH - 3, ["solid", "#241C18", 0.9], 8);
+      cv.rect(px + 1, ry + 1, 2.4, rowH - 3, ["solid", T.gold, 0.9], 1.2);
+    }
+    cv.text(px + 10, ry + rowH * 0.26, color === "w" ? "White" : "Black", fs(11),
+      isTurn ? T.text : T.text_dim, "lt", "bold");
+    const taken = color === "w" ? view.capturedWhite : view.capturedBlack;
+    const glyph = rowH * 0.66;
+    taken.slice(0, 9).forEach((letter, i) => {
+      drawPiece(cv, letter, px + 58 + i * (glyph * 0.62), ry + rowH * 0.14, glyph,
+        { shadow: false, alpha: 0.9 });
+    });
+    if (adv[color] > 0) {
+      cv.text(px + pw - 10, ry + rowH * 0.26, `+${adv[color]}`, fs(10.5),
+        T.gold_hi, "rt", "bold");
+    }
+  }
+}
+
+function drawCompactMoves(cv, L, view, fs) {
+  const [mx, my, mw, mh] = L.moves;
+  const moves = view.movesSan || [];
+  const rowH = Math.max(18, Math.round(fs(20)));
+  const rowsFit = Math.max(1, Math.floor((mh - 14) / rowH));
+  const pairs = [];
+  for (let i = 0; i < moves.length; i += 2) pairs.push([moves[i], moves[i + 1] || ""]);
+
+  // A card that grows with the game instead of a tall empty panel.
+  const shown = Math.min(rowsFit, Math.max(1, pairs.length));
+  const cardH = Math.min(mh, 12 + shown * rowH);
+  panel(cv, [mx, my, mw, cardH], 12, "#181310", "#12100E", "#2A211B");
+  const listY = my + 8;
+
+  if (!pairs.length) {
+    cv.text(mx + 10, listY + fs(3), "No moves yet", fs(11), T.text_faint, "lt");
+    return;
+  }
+  const show = pairs.slice(-rowsFit);
+  const startNo = pairs.length - show.length + 1;
+  show.forEach(([wmv, bmv], i) => {
+    const ry = listY + i * rowH;
+    const isLast = i === show.length - 1;
+    if (isLast) {
+      cv.rect(mx + 1, ry - 2, mw - 2, rowH - 1, ["solid", T.gold_hi, 0.10], 6);
+      cv.rect(mx + 1, ry - 2, 2.2, rowH - 1, ["solid", T.gold, 0.85], 1.1);
+    }
+    cv.text(mx + 10, ry + 1, `${startNo + i}.`, fs(10.5), T.text_faint, "lt");
+    cv.text(mx + 10 + fs(22), ry + 1, wmv, fs(11.5), isLast ? T.text : T.text_dim, "lt",
+      isLast ? "bold" : "normal");
+    if (bmv) cv.text(mx + mw * 0.55, ry + 1, bmv, fs(11.5),
+      isLast ? T.text : T.text_dim, "lt", isLast ? "bold" : "normal");
+  });
+}
+
+function drawCompactDynamic(cv, L, view, scale) {
+  const fs = (n) => Math.max(9, Math.round(n * scale));
+  const [tx, ty, tw, th] = L.topBar;
+  const { headline, sub, col, chip } = statusText(view);
+
+  const icon = Math.round(th * 0.66);
+  drawPiece(cv, view.state.turn === "w" ? "K" : "k", tx + 6,
+    ty + (th - icon) / 2 + 1, icon, { shadow: false });
+
+  const textX = tx + icon + 16;
+  const barW = Math.min(78, Math.round(tw * 0.26));
+  const availW = tw - (textX - tx) - barW - 14;
+  let size = fs(15);
+  while (size > fs(11) && cv.measure(headline, size, "bold")[0] > availW) size -= 0.5;
+  cv.text(textX, ty + th * 0.30, headline, size, col, "lt", "bold");
+  const subSize = fs(9.5);
+  let subText = sub || "";
+  while (subText.length > 4 && cv.measure(subText, subSize)[0] > availW) {
+    subText = subText.slice(0, -2);
+  }
+  cv.text(textX, ty + th * 0.66, subText, subSize, view.hint ? T.gold_hi : T.text_faint, "lt");
+
+  evalBar(cv, [tx + tw - barW - 10, ty + th - 13, barW, 5], view.evalCp || 0);
+  if (chip) {
+    tracked(cv, tx + tw - 10, ty + 7, chip, fs(7.6), T.gold_hi, 1.0, "rt", "bold");
+  }
+
+  for (const id of ["new", "undo", "flip"]) {
+    button(cv, L.buttons[id], L.buttons[id].label || id, view.hoverButton === id,
+      view.pressedButton === id);
+  }
+  drawCompactDiff(cv, L, view, fs);
+  if (L.players) drawCompactPlayers(cv, L, view, fs);
+  if (L.moves) drawCompactMoves(cv, L, view, fs);
+}
+
 function drawPromotion(cv, L, view) {
   const [bx, by, board] = L.board;
-  const cw = 308, ch = 116;
+  const cw = Math.min(308, board - 12), ch = Math.round(cw * 0.376);
   const cx = bx + board / 2 - cw / 2, cy = by + board / 2 - ch / 2;
   cv.fill([["M", bx, by], ["L", bx + board, by], ["L", bx + board, by + board],
     ["L", bx, by + board], ["Z"]], ["solid", "#0A0705", 0.58]);
@@ -449,9 +686,12 @@ function drawPromotion(cv, L, view) {
   tracked(cv, cx + cw / 2, cy + 13, "PROMOTE TO", 9, T.text_dim, 2.2, "mt", "bold");
   const rects = {};
   const color = view.promotion.color;
-  const size = 56;
+  const size = Math.round(cw * 0.185);
+  const step = size + Math.round(cw * 0.045);
+  const ox0 = cx + Math.round((cw - (4 * step * 1.0)) / 2) + Math.round(step * 0.1);
   "QRBN".split("").forEach((letter, i) => {
-    const ox = cx + 22 + i * (size + 14), oy = cy + 34;
+    const ox = ox0 + i * step,
+          oy = cy + Math.round((ch - size) / 2) + Math.round(ch * 0.06);
     if (view.hoverButton === `promo:${letter}`) {
       cv.rect(ox - 6, oy - 5, size + 12, size + 12, ["solid", T.gold, 0.16], 11);
       cv.stroke(roundRect(ox - 6, oy - 5, size + 12, size + 12, 11), T.gold_hi, 1.2, 0.6);
@@ -469,13 +709,14 @@ export function paintApp(ctx, w, h, view, surfaceStore) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   const L = layout(w, h);
-  const key = `chrome|${w}x${h}|${view.orientation}`;
+  const key = `chrome|${w}x${h}|${view.orientation}|${L.mode}`;
   let chrome = surfaceStore.get(key);
   if (!chrome) {
     chrome = newSurface(w, h);
     drawBackdrop(chrome.cv, w, h, L);
     drawBoardStatic(chrome.cv, L, view);
-    drawSidebarStatic(chrome.cv, L, view);
+    if (L.compact) drawCompactStatic(chrome.cv, L, view);
+    else drawSidebarStatic(chrome.cv, L, view);
     surfaceStore.set(key, chrome);
   }
   ctx.drawImage(chrome.canvas, 0, 0, w, h);
@@ -484,7 +725,12 @@ export function paintApp(ctx, w, h, view, surfaceStore) {
   cv._sprites = view._sprites || (view._sprites = new Map());
   drawBoardOverlays(cv, L, view);
   drawBoardPieces(cv, L, view);
-  drawSidebarDynamic(cv, L, view);
+  if (L.compact) {
+    const scale = Math.max(0.72, Math.min(1.15, L.sq / 58));
+    drawCompactDynamic(cv, L, view, scale);
+  } else {
+    drawSidebarDynamic(cv, L, view);
+  }
   if (view.promotion) drawPromotion(cv, L, view);
   ctx.restore();
   return L;

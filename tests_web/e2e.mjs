@@ -137,7 +137,76 @@ try {
   await screenshot(cdp, "/tmp/web_hidpi.png");
   await cdp.send("Emulation.clearDeviceMetricsOverride");
 
-  // ---- 8. console hygiene -----------------------------------------------
+  // ---- 8. phones ---------------------------------------------------------
+  // Real mobile emulation: viewport, DPR 3 and touch. A phone must never clip
+  // the board or push controls off-screen, and taps must play moves.
+  const emulate = async (w, h, dsf, query = "") => {
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: w, height: h, deviceScaleFactor: dsf, mobile: true,
+      screenWidth: w, screenHeight: h });
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    await cdp.send("Page.navigate", { url: BASE + query });
+    await waitFor(cdp, "Boolean(window.__chess && window.__chess.ready)", 15000,
+      `mobile ready ${w}x${h}`);
+    await sleep(450);
+  };
+  const inside = (r, w, h) =>
+    r && r[0] >= -0.5 && r[1] >= -0.5 && r[0] + r[2] <= w + 0.5 && r[1] + r[3] <= h + 0.5;
+  const tapSq = async (name) => {
+    const [x, y] = await evaluate(cdp, `window.__chess.squareCenter(${SQ(name)})`);
+    await cdp.send("Input.dispatchTouchEvent",
+      { type: "touchStart", touchPoints: [{ x, y, id: 1 }] });
+    await sleep(40);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await sleep(140);
+  };
+
+  // portrait phone
+  await emulate(390, 844, 3);
+  s = await stats();
+  check("phone portrait uses the compact layout", s.mode === "portrait", s.mode);
+  check("board fits a 390x844 viewport", inside(s.board, 390, 844), JSON.stringify(s.board));
+  check("controls stay on screen", Object.values(s.buttons).every((b) => inside(b, 390, 844)));
+  check("tap targets are at least 44px tall",
+    Object.values(s.buttons).every((b) => b[3] >= 44),
+    JSON.stringify(Object.values(s.buttons).map((b) => b[3])));
+  check("canvas covers the viewport exactly", s.viewport[0] === 390 && s.viewport[1] === 844,
+    JSON.stringify(s.viewport));
+
+  await tapSq("e2");
+  s = await stats();
+  check("tapping a piece selects it", s.selected === 52 && s.legal === 2,
+    JSON.stringify({ sel: s.selected, legal: s.legal }));
+  await tapSq("e4");
+  s = await stats();
+  check("tapping a square plays the move", s.sans[0] === "e4", JSON.stringify(s.sans));
+  await waitFor(cdp, "window.__chess.stats().sans.length >= 2 && !window.__chess.stats().thinking",
+    20000, "engine reply on phone");
+  s = await stats();
+  check("engine replies on a phone", s.sans.length === 2, JSON.stringify(s.sans));
+  await screenshot(cdp, "/tmp/web_mobile_portrait.png");
+
+  // landscape phone
+  await emulate(844, 390, 3);
+  s = await stats();
+  check("phone landscape uses the landscape layout", s.mode === "landscape", s.mode);
+  check("board fits an 844x390 viewport", inside(s.board, 844, 390), JSON.stringify(s.board));
+  check("side panel stays on screen",
+    Object.values(s.buttons).every((b) => inside(b, 844, 390)));
+  await screenshot(cdp, "/tmp/web_mobile_landscape.png");
+
+  // small phone
+  await emulate(360, 640, 3);
+  s = await stats();
+  check("small phone still fits (360x640)",
+    inside(s.board, 360, 640) && Object.values(s.buttons).every((b) => inside(b, 360, 640)),
+    JSON.stringify(s.board));
+
+  // back to desktop metrics for the console check
+  await cdp.send("Emulation.clearDeviceMetricsOverride");
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+
+  // ---- 9. console hygiene ------------------------------------------------
   const errors = cdp.logs.filter((l) => l.type === "error" || l.type === "exception");
   check("no console errors during the run", errors.length === 0,
     errors.map((e) => e.text).join(" | ").slice(0, 300));
