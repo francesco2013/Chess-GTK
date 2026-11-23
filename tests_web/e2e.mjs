@@ -311,7 +311,36 @@ try {
     `${s.cues.length - mutedFrom} cues while muted`);
   check("muted play still works", s.sans.length >= 3, JSON.stringify(s.sans));
 
-  // ---- 10. console hygiene -----------------------------------------------
+  // ---- 10. switching to two players mid-search --------------------------- #
+  // A search that started on the engine's turn used to land anyway, moving a
+  // piece for the side the user had just taken over. CPU throttling keeps the
+  // master search in flight long enough to click the 2P segment.
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await cdp.send("Emulation.setDeviceMetricsOverride",
+    { width: 1240, height: 860, deviceScaleFactor: 1, mobile: false });
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 10 });
+  await goto("/?difficulty=master");
+  await clickSq("e2");
+  await clickSq("e4");
+  await waitFor(cdp, "window.__chess.stats().thinking === true", 10000, "master search started");
+  const logFrom = cdp.logs.length;
+  const [tpx, tpy] = await evaluate(cdp, "window.__chess.diffCenter(3)");
+  await click(cdp, tpx, tpy);
+  s = await stats();
+  check("2P stops the search", s.thinking === false && s.turn === "b",
+    `thinking=${s.thinking} turn=${s.turn}`);
+  for (let i = 0; i < 150 && !cdp.logs.slice(logFrom).some((l) => /discarded/.test(l.text)); i++) {
+    await sleep(100);
+  }
+  await sleep(250);
+  s = await stats();
+  check("no engine move lands after switching to two players", s.sans.length === 1,
+    JSON.stringify(s.sans));
+  check("two-player mode is active",
+    (await evaluate(cdp, "window.__chess.game.view.mode")) === "human");
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+
+  // ---- 11. console hygiene ----------------------------------------------- #
   const errors = cdp.logs.filter((l) => l.type === "error" || l.type === "exception");
   check("no console errors during the run", errors.length === 0,
     errors.map((e) => e.text).join(" | ").slice(0, 300));

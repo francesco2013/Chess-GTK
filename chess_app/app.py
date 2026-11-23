@@ -321,6 +321,12 @@ class ChessWindow(Gtk.ApplicationWindow):
             self._redraw()
         elif bid.startswith("diff:"):
             self.game.set_difficulty(bid.split(":", 1)[1])
+            if self.game.view.thinking and self.game.mode == "human":
+                # The running search belongs to an engine turn that no longer
+                # exists: in a two-player game nobody may move for the other
+                # side, so a late result must not land on the board.
+                log.info("2P selected: discarding the in-flight engine search")
+                self._cancel_anim()
             self._redraw()
             self._maybe_ai()
         elif bid.startswith("promo:"):
@@ -605,6 +611,13 @@ class ChessWindow(Gtk.ApplicationWindow):
                      mv.uci() if mv else None, elapsed * 1000)
             return False
         self.game.view.thinking = False
+        if mv is not None and not self.game.ai_to_move():
+            # Belt and braces: a result that was already in flight when the
+            # user took over the other side must never move a piece for them.
+            log.info("engine: discarded %s — the engine no longer holds the turn",
+                     mv.uci())
+            self._redraw()
+            return False
         if mv is not None:
             log.info("engine: play %s after %.0f ms", mv.uci(), elapsed * 1000)
             try:

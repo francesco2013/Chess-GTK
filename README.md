@@ -54,7 +54,7 @@ scale, so HiDPI stays crisp; all caches are bounded and cleared on close.
 **Option 1 — the .deb** (double-click, or one command):
 
 ```bash
-sudo apt install ./dist/chess-obsidian-ivory_1.4.1_all.deb
+sudo apt install ./dist/chess-obsidian-ivory_1.4.2_all.deb
 ```
 
 > Use **`apt`**, not `dpkg -i`: plain dpkg does not install dependencies and

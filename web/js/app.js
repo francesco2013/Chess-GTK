@@ -430,7 +430,13 @@ export function startApp(canvas) {
       requestDraw();
     }
     else if (id === "flip") { game.flip(); requestDraw(); }
-    else if (id.startsWith("diff:")) { game.setDifficulty(id.slice(5)); requestDraw(); maybeAI(); }
+    else if (id.startsWith("diff:")) {
+      game.setDifficulty(id.slice(5));
+      // A search that started on the engine's turn is void once the user takes
+      // over the other side: nobody may move for them in a two-player game.
+      if (game.view.thinking && game.mode === "human") cancelAnim();
+      requestDraw(); maybeAI();
+    }
     else if (id.startsWith("promo:")) {
       game.view.promotion = null;
       game.playPromotion(id.slice(6));
@@ -478,6 +484,11 @@ export function startApp(canvas) {
   function engineDone(move, searchId, elapsed) {
     if (searchId !== thinkingToken) { log("engine result discarded (stale)"); return; }
     game.view.thinking = false;
+    if (move && !game.aiToMove()) {
+      log("engine result discarded (engine no longer to move)", sqName(move.frm) + sqName(move.to));
+      requestDraw();
+      return;
+    }
     if (move) {
       log("engine plays", sqName(move.frm) + sqName(move.to), elapsed ? `${Math.round(elapsed)}ms` : "");
       game.play(move);

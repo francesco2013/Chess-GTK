@@ -177,6 +177,23 @@ check("2P mode set", win.game.mode == "human")
 win._activate("diff:master")
 check("master difficulty set", win.game.difficulty == "master" and win.game.mode == "ai")
 
+# --- taking over mid-search must drop the engine's move -------------------- #
+# Clicking 2P while the engine is still thinking used to leave a search in
+# flight; its move then landed on the board and moved a piece for the player
+# who had just claimed that side.
+win.game.new_game()
+win._activate("diff:club")
+win.game.click_square(sq_index("e2"))
+win.game.click_square(sq_index("e4"))
+pending = win.game.legal_from(sq_index("d7"))[0]     # a legal black reply
+win.game.view.thinking = True                        # the search is running
+win._activate("diff:human")
+check("2P clears the thinking flag", win.game.view.thinking is False)
+win._ai_done(pending, win._think_token, 0.3)          # the stale result arrives
+check("engine move discarded in a two-player game", win.game.sans == ["e4"],
+      str(win.game.sans))
+check("the human keeps the engine's turn", win.game.state.turn == "b")
+
 # --- new game -------------------------------------------------------------- #
 win._activate("new")
 check("new game resets", win.game.sans == [] and win.game.state.fullmove == 1)
