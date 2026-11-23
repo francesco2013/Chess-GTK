@@ -121,6 +121,12 @@ class ChessWindow(Gtk.ApplicationWindow):
         if opts.get("mode") == "human":
             self.game.set_difficulty("human")
         self._sync_pulse()
+        if opts.get("fen"):
+            # A loaded position can be the engine's move.  Nothing else ever
+            # starts that search, so without this the board just sits there:
+            # the human cannot move (it is not their turn) and no engine move
+            # arrives — indistinguishable from a frozen app.
+            GLib.idle_add(self._resume_engine)
 
         log.info("window created (requested 1240x860) state: turn=%s fen=%s",
                  self.game.state.turn, self.game.state.to_fen())
@@ -556,6 +562,14 @@ class ChessWindow(Gtk.ApplicationWindow):
         return True
 
     # -- engine ------------------------------------------------------------- #
+    def _resume_engine(self) -> bool:
+        """Start the search for a position that was loaded with the engine on
+        move (``--fen``/``?fen=``); a pending GLib idle callback returns False."""
+        if self.game.ai_to_move():
+            log.info("engine: loaded position is the engine's move — starting search")
+            self._maybe_ai()
+        return False
+
     def _maybe_ai(self):
         v = self.game.view
         if getattr(self, "_closing", False):

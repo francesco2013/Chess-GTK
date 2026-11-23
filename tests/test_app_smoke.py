@@ -299,6 +299,46 @@ check("sound chip has a hit rect", len(chip) == 4 and chip[2] == 22)
 check("sound chip is hit-tested",
       win._hit_button(chip[0] + chip[2] / 2, chip[1] + chip[3] / 2) == "sound")
 
+# ---- empty move list names the side that is actually to move ---------------
+from chess_app.ui_sidebar import no_moves_note            # noqa: E402
+
+win.game.new_game()
+check("fresh game says white to start",
+      no_moves_note(win.game.view) == "No moves yet — white to start.",
+      no_moves_note(win.game.view))
+from chess_app.chesslib import State as _State             # noqa: E402
+win.game.load_fen("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+check("black-to-move position says black to start",
+      no_moves_note(win.game.view) == "No moves yet — black to start.",
+      no_moves_note(win.game.view))
+win.game.load_fen("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1")
+check("finished position does not advertise a side to start",
+      no_moves_note(win.game.view) == "No moves were played.", no_moves_note(win.game.view))
+
+# ---- a loaded position with the engine on move starts the search -----------
+# Nothing else ever starts it, so the board used to sit there dead: the human
+# cannot move out of turn and no engine reply arrives.
+Gtk.HeaderBar = _Mock
+Gtk.Label = _Mock
+GLib = REPO.GLib
+GLib._idle.clear()
+loaded = ChessWindow(app=None, opts={
+    "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"})
+check("loaded FEN keeps the engine on move", loaded.game.state.turn == "b")
+kicks = [fn for fn, _ in GLib._idle
+         if getattr(fn, "__func__", None) is ChessWindow._resume_engine]
+check("engine kick queued after load", len(kicks) == 1, str(GLib._idle))
+for _fn, _args in list(GLib._idle):
+    _fn(*_args)
+check("loaded FEN starts the engine", loaded.game.view.thinking is True)
+
+GLib._idle.clear()
+quiet = ChessWindow(app=None, opts={"fen": "8/8/8/8/8/8/8/K6k w - - 0 1"})
+for _fn, _args in list(GLib._idle):
+    _fn(*_args)
+check("human-to-move FEN leaves the engine idle", quiet.game.view.thinking is False)
+quiet.game.view.thinking = False
+
 _STUB_PATCH.stop()   # remove the stubs again; nothing is left behind
 
 print("\nFAILURES:", len(fails))

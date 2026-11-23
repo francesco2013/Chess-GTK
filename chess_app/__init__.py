@@ -1,3 +1,3 @@
 """Chess — Obsidian & Ivory: a hand-painted GTK4 chess app."""
 
-__version__ = "1.4.0"
+__version__ = "1.4.1"

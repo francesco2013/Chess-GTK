@@ -5,7 +5,7 @@ import {
 } from "./chess.js";
 import { chooseMove, evaluate, LEVELS } from "./ai.js";
 import { Sound, Haptics } from "./audio.js";
-import { DIFF_LABELS, layout, paintApp, squareAt, squareRect } from "./scene.js";
+import { DIFF_LABELS, layout, noMovesNote, paintApp, squareAt, squareRect } from "./scene.js";
 
 const COLOR_NAME = { w: "White", b: "Black" };
 const SET_SIZE = { P: 8, N: 2, B: 2, R: 2, Q: 1 };
@@ -268,6 +268,11 @@ export function startApp(canvas) {
   const qp = new URLSearchParams(location.search);
   if (qp.get("difficulty")) game.setDifficulty(qp.get("difficulty"));
   if (qp.get("fen")) game.loadFen(qp.get("fen"));
+  if (qp.get("fen")) {
+    // A loaded position can be the engine's move and nothing else would ever
+    // start the search: the human cannot move out of turn and no reply arrives.
+    setTimeout(() => maybeAI(), 0);
+  }
   if (qp.get("flip") === "1") game.flip();
   if (qp.get("moves")) {
     for (const uci of qp.get("moves").split(",").filter(Boolean)) {
@@ -620,6 +625,11 @@ export function startApp(canvas) {
       hapticsAvailable: game.view.hapticsAvailable,
       cues: sound.played.slice(), lastHaptic: haptics.last, flashes: flashCount,
       soundChip: currentLayout().soundChip, hapticsChip: currentLayout().hapticsChip,
+      // compact header geometry, so a test can prove the strength chip and the
+      // eval bar keep clear of the sound/haptics toggles
+      chipBox: currentLayout().chipBox || null,
+      evalBox: currentLayout().evalBox || null,
+      emptyMovesText: noMovesNote(game.view),
     }),
     pixels: () => {
       const w = canvas.width, h = canvas.height;

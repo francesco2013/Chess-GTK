@@ -36,6 +36,18 @@ def _material(view: View, color: str) -> int:
     return max(0, mine - theirs)
 
 
+def no_moves_note(view: View) -> str:
+    """Caption for an empty move list.
+
+    A position loaded from a FEN can have black to move, and a composed mate
+    has no plies at all, so the old fixed "white to start" contradicted the
+    turn card right above it.
+    """
+    if view.result:
+        return "No moves were played."
+    return f"No moves yet — {'white' if view.state.turn == 'w' else 'black'} to start."
+
+
 # --------------------------------------------------------------------------- #
 #  Backdrop
 # --------------------------------------------------------------------------- #
@@ -277,7 +289,7 @@ def draw_sidebar_dynamic(cv: Canvas, L: dict, view: View) -> None:
     row_h = 26
     rows_fit = max(1, int((mh - 24) // row_h))
     if not pairs:
-        cv.text(mx + 2, list_y + 4, "No moves yet — white to start.", 12,
+        cv.text(mx + 2, list_y + 4, no_moves_note(view), 12,
                 THEME["text_faint"], anchor="lt")
         hints = (("New game", "N"), ("Undo", "U"), ("Flip board", "F"))
         hy = list_y + 42

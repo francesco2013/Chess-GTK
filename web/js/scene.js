@@ -458,6 +458,14 @@ function drawToggles(cv, L, view) {
 // --------------------------------------------------------- status wording ----
 const CHECK_INK = "#ED7A5C";
 
+/** Caption for an empty move list: name the side that is actually to move.
+ *  A loaded FEN can have black to move and a composed mate has no plies at
+ *  all, so a fixed "white to start" contradicted the turn card above it. */
+export function noMovesNote(view) {
+  if (view.result) return "No moves were played.";
+  return `No moves yet — ${view.state.turn === "w" ? "white" : "black"} to start.`;
+}
+
 /** One source of truth for the headline both layouts display. */
 function statusText(view) {
   const name = view.state.turn === "w" ? "White" : "Black";
@@ -558,7 +566,7 @@ function drawSidebarDynamic(cv, L, view) {
   const listY = my + 20, rowH = 26;
   const rowsFit = Math.max(1, Math.floor((mh - 24) / rowH));
   if (!pairs.length) {
-    cv.text(mx + 2, listY + 4, "No moves yet — white to start.", 12, T.text_faint, "lt");
+    cv.text(mx + 2, listY + 4, noMovesNote(view), 12, T.text_faint, "lt");
     [["New game", "N"], ["Undo", "U"], ["Flip board", "F"]].forEach(([lbl, key], i) => {
       const hy = listY + 42 + i * 22;
       cv.text(mx + 2, hy, lbl, 11, T.text_faint, "lt", "normal", "sans", 0.75);
@@ -707,9 +715,15 @@ function drawCompactDynamic(cv, L, view, scale) {
   drawPiece(cv, view.state.turn === "w" ? "K" : "k", tx + 6,
     ty + (th - icon) / 2 + 1, icon, { shadow: false });
 
+  // The sound / haptics toggles own the top-right corner of this bar (see
+  // layout()): the strength chip, the eval bar and the text must stop short of
+  // them or they paint straight over the speaker icon.
+  const togglesW = L.showHaptics ? 70 : 42;
+  const right = tx + tw - togglesW;
+
   const textX = tx + icon + 16;
   const barW = Math.min(78, Math.round(tw * 0.26));
-  const availW = tw - (textX - tx) - barW - 14;
+  const availW = Math.max(24, right - textX - barW - 8);
   let size = fs(15);
   while (size > fs(11) && cv.measure(headline, size, "bold")[0] > availW) size -= 0.5;
   cv.text(textX, ty + th * 0.30, headline, size, col, "lt", "bold");
@@ -720,9 +734,16 @@ function drawCompactDynamic(cv, L, view, scale) {
   }
   cv.text(textX, ty + th * 0.66, subText, subSize, view.hint ? T.gold_hi : T.text_faint, "lt");
 
-  evalBar(cv, [tx + tw - barW - 10, ty + th - 13, barW, 5], view.evalCp || 0);
+  const barBox = [right - barW - 6, ty + th - 13, barW, 5];
+  evalBar(cv, barBox, view.evalCp || 0);
+  L.evalBox = barBox;
   if (chip) {
-    tracked(cv, tx + tw - 10, ty + 7, chip, fs(7.6), T.gold_hi, 1.0, "rt", "bold");
+    const chipSize = fs(7.6);
+    const chipW = cv.measure(chip, chipSize, "bold", "sans")[0] + (chip.length - 1);
+    tracked(cv, right - 4, ty + 7, chip, chipSize, T.gold_hi, 1.0, "rt", "bold");
+    L.chipBox = [right - 4 - chipW, ty + 7, chipW, chipSize];
+  } else {
+    L.chipBox = null;
   }
 
   for (const id of ["new", "undo", "flip"]) {

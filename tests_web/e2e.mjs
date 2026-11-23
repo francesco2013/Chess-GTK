@@ -206,6 +206,60 @@ try {
   await cdp.send("Emulation.clearDeviceMetricsOverride");
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
 
+  // ---- 8b. compact header keeps clear of the toggles ---------------------
+  // The sound/haptics toggles own the top-right corner of the compact header.
+  // The strength chip ("CLUB") used to be painted underneath them — the
+  // speaker icon sat on top of the word, and the eval bar ran under both.
+  const overlaps = (a, b) => Boolean(a && b) && a[0] < b[0] + b[2] &&
+    b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+  const clearOfToggles = (st) => {
+    const toggles = [st.soundChip, st.hapticsChip].filter(Boolean);
+    return Boolean(st.chipBox) && !toggles.some((t) => overlaps(st.chipBox, t)) &&
+      !toggles.some((t) => overlaps(st.evalBox, t));
+  };
+  for (const [vw, vh] of [[390, 844], [844, 390], [360, 640]]) {
+    await emulate(vw, vh, 3);
+    s = await stats();
+    check(`${vw}x${vh} strength chip clears the toggles`, clearOfToggles(s),
+      JSON.stringify({ chip: s.chipBox, toggles: [s.soundChip, s.hapticsChip] }));
+    check(`${vw}x${vh} header boxes stay on screen`,
+      inside(s.chipBox, vw, vh) && inside(s.evalBox, vw, vh),
+      JSON.stringify({ chip: s.chipBox, eval: s.evalBox }));
+  }
+
+  // ---- 8c. a loaded position with the engine on move starts the search ----
+  const BLACK_TO_MOVE = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
+  // Two-player mode first: nothing may move, so the caption can be read.
+  await emulate(390, 844, 3,
+    "?fen=" + encodeURIComponent(BLACK_TO_MOVE) + "&difficulty=human");
+  s = await stats();
+  check("loaded FEN reports black to move", s.turn === "b", s.turn);
+  check("empty move list names the side that is to move",
+    s.emptyMovesText === "No moves yet — black to start.", s.emptyMovesText);
+  await sleep(700);
+  s = await stats();
+  check("two-player load never starts the engine",
+    s.sans.length === 0 && s.turn === "b", JSON.stringify({ sans: s.sans, turn: s.turn }));
+
+  // Engine mode: the search has to start by itself, or the board is dead.
+  await emulate(390, 844, 3, "?fen=" + encodeURIComponent(BLACK_TO_MOVE));
+  let replied = false;
+  for (let i = 0; i < 60 && !replied; i++) {
+    s = await stats();
+    replied = s.sans.length >= 1 && !s.thinking;
+    if (!replied) await sleep(250);
+  }
+  check("loaded FEN wakes the engine", replied && s.turn === "w",
+    JSON.stringify({ sans: s.sans, turn: s.turn }));
+
+  const MATE_FEN = "7k/6Q1/6K1/8/8/8/8/8 b - - 0 1";
+  await emulate(1240, 860, 1, "?fen=" + encodeURIComponent(MATE_FEN));
+  s = await stats();
+  check("a finished position does not advertise a side to start",
+    s.emptyMovesText === "No moves were played.", s.emptyMovesText);
+  await cdp.send("Emulation.clearDeviceMetricsOverride");
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+
   // ---- 9. sound + touch feedback -----------------------------------------
   // Record vibration calls before the page boots, then prove a tap both buzzes
   // (where the Vibration API exists) and, always, flashes the square.
