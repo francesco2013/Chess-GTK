@@ -1,25 +1,34 @@
-// Browser app: game controller + input + animation — port of controller.py/app.py.
+// Browser app: game controller + DOM panel + 3D scene wiring.
+// The rules engine (chess.js), AI (ai.js) and audio (audio.js) are shared with
+// the desktop build's test suite; only the presentation layer is new here.
 import {
   BLACK, START_FEN, WHITE, applyMove, fromFen, inCheck, kingSquare, legalMoves,
   outcome, san, sqIndex, sqName, toFen,
 } from "./chess.js";
 import { chooseMove, evaluate, LEVELS } from "./ai.js";
 import { Sound, Haptics } from "./audio.js";
-import { DIFF_LABELS, layout, noMovesNote, paintApp, squareAt, squareRect } from "./scene.js";
+import { Chess3D } from "./scene3d.js";
 
 const COLOR_NAME = { w: "White", b: "Black" };
 const SET_SIZE = { P: 8, N: 2, B: 2, R: 2, Q: 1 };
-const ANIM_MS = 190;
-const PULSE_PERIOD = 2.4;
+const PIECE_VALUE = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0 };
+const DIFF_LABELS = [
+  ["casual", "Casual"], ["club", "Club"], ["master", "Master"], ["human", "2P"],
+];
+const GLYPH = {
+  P: "♙", N: "♘", B: "♗", R: "♖", Q: "♕", K: "♔",
+  p: "♟", n: "♞", b: "♝", r: "♜", q: "♛", k: "♚",
+};
+const PIECE_NAME = { P: "pawn", N: "knight", B: "bishop", R: "rook", Q: "queen", K: "king" };
 
 function newView(state) {
   return {
     state, orientation: "w", selected: null, legal: [], lastMove: null, checkSq: null,
-    hoverSq: null, movesSan: [], status: "White to move", subtitle: "", mode: "ai",
-    difficulty: "club", thinking: false, hoverButton: null, pressedButton: null,
+    hoverSq: null, status: "White to move", subtitle: "", mode: "ai",
+    difficulty: "club", thinking: false, soundOn: false, hapticsOn: false,
+    hapticsAvailable: false, hint: "", resultHeadline: "", resultDetail: "",
     anim: null, capturedWhite: [], capturedBlack: [], result: null, promotion: null,
-    evalCp: 0, checkPulse: 1, inCheck: false, checkReplies: 0, checkAllKing: false,
-    hint: "", resultHeadline: "", resultDetail: "", _sprites: new Map(),
+    evalCp: 0, inCheck: false, checkReplies: 0, checkAllKing: false,
   };
 }
 
@@ -82,7 +91,6 @@ class Game {
   sync() {
     const v = this.view;
     v.state = this.state;
-    v.movesSan = this.sans;
     v.capturedWhite = this.captured.w;
     v.capturedBlack = this.captured.b;
     v.difficulty = this.difficulty;
@@ -148,8 +156,7 @@ class Game {
     v.selected = sq;
     v.legal = this.legalFrom(sq);
     const piece = this.state.squares[sq] || "?";
-    const name = { P: "pawn", N: "knight", B: "bishop", R: "rook", Q: "queen", K: "king" }[
-      piece.toUpperCase()] || "piece";
+    const name = PIECE_NAME[piece.toUpperCase()] || "piece";
     if (v.legal.length) v.hint = "";
     else if (v.checkSq !== null) v.hint = `The ${name} can't help — you're in check.`;
     else v.hint = `The ${name} has no legal moves.`;
@@ -166,7 +173,7 @@ class Game {
           return { kind: "promote", sq, color: this.state.turn, options: targets };
         }
         this.play(targets[0]);
-        return { kind: "moved" };
+        return { kind: "moved", mv: targets[0] };
       }
       if (sq === v.selected) { v.selected = null; v.legal = []; return { kind: "deselect" }; }
       if (this.own(sq)) { this.select(sq); return { kind: "select" }; }
@@ -179,7 +186,8 @@ class Game {
 
   playPromotion(letter) {
     const mv = this.view.legal.find((m) => m.promo === letter);
-    if (mv) this.play(mv);
+    if (mv) { this.play(mv); return mv; }
+    return null;
   }
 
   play(mv) {
@@ -235,21 +243,58 @@ class Game {
 
 // ------------------------------------------------------------------ wiring ----
 export function startApp(canvas) {
-  const ctx = canvas.getContext("2d");
-  const store = new Map();
+  const $ = (id) => document.getElementById(id);
   const game = new Game();
-
-  // ---- sound + touch feedback ------------------------------------------
   const sound = new Sound(Sound.storedPreference());
   const haptics = new Haptics();
   game.view.soundOn = sound.enabled;
   game.view.hapticsOn = haptics.enabled;
   game.view.hapticsAvailable = haptics.available;
 
-  function feedback(kind) {
-    sound.play(kind);
-    haptics.bump(kind);
-  }
+  const log = (...a) => console.log("[chess]", ...a);
+  let flashCount = 0, hintTimer = 0, thinkingToken = 0;
+  let worker = null, workerBusy = false;
+
+  // engine in a worker so the UI keeps painting (the desktop app uses a thread)
+  try {
+    worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+    worker.onmessage = (ev) => { workerBusy = false; engineDone(ev.data.move, ev.data.searchId); };
+    worker.onerror = () => { worker = null; };
+  } catch (err) { worker = null; }
+
+  // ---- 3D scene ------------------------------------------------------------
+  const scene = new Chess3D(canvas, {
+    onGrab: (sq) => {
+      if (game.view.thinking || game.result) return false;
+      if (game.view.selected === sq) return true;
+      onSquare(sq);
+      return game.view.selected === sq;
+    },
+    onPick: (sq) => { onSquare(sq); },
+    onDrop: (sq) => {
+      const v = game.view;
+      if (v.promotion) return false;
+      const targets = v.legal.filter((m) => m.to === sq);
+      if (!targets.length) return false;
+      if (targets.some((m) => m.promo)) {
+        v.promotion = { sq, color: game.state.turn, options: targets };
+        showPromo();
+        return false;
+      }
+      game.play(targets[0]);
+      afterMove(targets[0]);
+      return true;
+    },
+    onDragEnd: () => {},
+    onDragStart: () => {},
+    onHover: (sq) => {
+      game.view.hoverSq = sq;
+      scene.setHover(sq != null && game.own(sq) ? sq : null);
+      canvas.style.cursor = sq != null && game.own(sq) ? "pointer" : "default";
+    },
+  });
+
+  function feedback(kind) { sound.play(kind); haptics.bump(kind); }
 
   /** Which cue a completed move deserves. */
   function cueForLastMove() {
@@ -262,207 +307,54 @@ export function startApp(canvas) {
     return "move";
   }
 
-  // Dev/screenshot hooks, mirroring the desktop app's --fen and CHESS_AUTOPLAY:
-  //   ?fen=<FEN>  ?difficulty=casual|club|master|human  ?flip=1
-  //   ?moves=e2e4,e7e5   ?promote=e7e8q
-  const qp = new URLSearchParams(location.search);
-  if (qp.get("difficulty")) game.setDifficulty(qp.get("difficulty"));
-  if (qp.get("fen")) game.loadFen(qp.get("fen"));
-  if (qp.get("fen")) {
-    // A loaded position can be the engine's move and nothing else would ever
-    // start the search: the human cannot move out of turn and no reply arrives.
-    setTimeout(() => maybeAI(), 0);
-  }
-  if (qp.get("flip") === "1") game.flip();
-  if (qp.get("moves")) {
-    for (const uci of qp.get("moves").split(",").filter(Boolean)) {
-      const frm = sqIndex(uci.slice(0, 2)), to = sqIndex(uci.slice(2, 4));
-      const promo = uci.length > 4 ? uci[4].toUpperCase() : undefined;
-      const mv = legalMoves(game.state).find((m) => m.frm === frm && m.to === to &&
-        (promo ? m.promo === promo : !m.promo));
-      if (mv) game.play(mv); else console.warn("scripted move rejected", uci);
+  /** Translate the controller's pending move into a scene animation. */
+  function sceneAnim(mv) {
+    const p = game.pendingAnim;
+    if (!p) return null;
+    const [letter, frm, to, rook] = p;
+    const anim = { letter, frm, to };
+    if (mv.captured) {
+      // en passant removes the pawn beside the destination, not on it
+      anim.capturedAt = mv.ep ? (frm >> 3) * 8 + (to & 7) : to;
     }
-    game.view.lastMove = game.sans.length
-      ? [sqIndex(qp.get("moves").split(",").pop().slice(0, 2)),
-         sqIndex(qp.get("moves").split(",").pop().slice(2, 4))] : null;
-  }
-  const probe = qp.get("probe") === "1";
-  let firstPaint = true, framesPainted = 0, flashCount = 0;
-
-  /** Automated visual assertion: sample the canvas so a headless run can prove
-   *  something was actually painted (used by the screenshot harness). */
-  function reportPixels() {
-    const w = canvas.width, h = canvas.height;
-    const img = ctx.getImageData(0, 0, w, h).data;
-    let lit = 0, opaque = 0;
-    for (let i = 0; i < img.length; i += 4 * 53) {
-      if (img[i + 3] > 10) opaque++;
-      if (img[i] + img[i + 1] + img[i + 2] > 120) lit++;
-    }
-    const l = layout(Math.floor(canvas.clientWidth), Math.floor(canvas.clientHeight));
-    const [bx, by, bs] = l.board;
-    const sample = (x, y) => {
-      const i = (Math.floor(y) * w + Math.floor(x)) * 4;
-      return [img[i], img[i + 1], img[i + 2], img[i + 3]];
-    };
-    console.log("[probe] canvas", w, "x", h, "frames", framesPainted,
-      "opaqueSamples", opaque, "litSamples", lit,
-      "| lightSquare", sample(bx + bs * 0.08, by + bs * 0.92).join(","),
-      "| darkSquare", sample(bx + bs * 0.08, by + bs * 0.08).join(","),
-      "| title", sample(l.sidebar[0] + 20, l.sidebar[1] + 18).join(","),
-      "| frame", sample(bx - l.frameW * 0.5, by + bs * 0.5).join(","));
+    if (mv.promo) anim.promo = mv.promo;
+    if (rook) { anim.rookLetter = rook[0]; anim.rookFrm = rook[1]; anim.rookTo = rook[2]; }
+    return anim;
   }
 
-  let L = null;
-  let animStart = 0, animTimer = 0, hintTimer = 0;
-  let pulseStart = performance.now(), pulseOn = false;
-  let needDraw = false, thinkingToken = 0;
-  let worker = null, workerBusy = false;
-
-  // engine in a worker so the UI keeps painting (the desktop app uses a thread)
-  try {
-    worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
-    worker.onmessage = (ev) => {
-      workerBusy = false;
-      engineDone(ev.data.move, ev.data.searchId);
-    };
-    worker.onerror = () => { worker = null; };
-  } catch (err) { worker = null; }
-
-  const log = (...a) => console.log("[chess]", ...a);
-
-  function requestDraw() { needDraw = true; }
-
-  function resize() {
-    const dpr = window.devicePixelRatio || 1;
-    // Use the real viewport: forcing a minimum width pushed the sidebar off the
-    // right edge on phones instead of switching to the compact layout.
-    const w = Math.max(120, Math.floor(canvas.clientWidth));
-    const h = Math.max(120, Math.floor(canvas.clientHeight));
-    canvas.width = Math.floor(w * dpr);
-    canvas.height = Math.floor(h * dpr);
-    store.clear();
-    L = null;
-    log("resize", w, h, "dpr", dpr);
-    requestDraw();
+  function syncSceneMarkers() {
+    const v = game.view;
+    scene.setSelected(v.selected);
+    scene.setLegalMoves(v.legal);
+    scene.setLastMove(v.lastMove);
+    scene.setCheck(v.checkSq);
   }
 
-  function frame(now) {
-    if (game.view.anim) {
-      const t = (now - animStart) / ANIM_MS;
-      if (t >= 1) { game.view.anim = null; animTimer = 0; maybeAI(); }
-      else game.view.anim.t = t;
-      requestDraw();
-    }
-    if (game.view.pressFx) {
-      const e = (now - game.view.pressFx.start) / 150;
-      if (e >= 1) game.view.pressFx = null;
-      else game.view.pressFx.k = 1 - e;
-      requestDraw();
-    }
-    if (game.view.checkSq != null && !game.view.result) {
-      if (!pulseOn) { pulseOn = true; pulseStart = now; }
-      const phase = ((now - pulseStart) % (PULSE_PERIOD * 1000)) / (PULSE_PERIOD * 1000);
-      game.view.checkPulse = 0.5 - 0.5 * Math.cos(2 * Math.PI * phase);
-      if (!game.view.thinking) requestDraw();
-    } else if (pulseOn) { pulseOn = false; game.view.checkPulse = 1; requestDraw(); }
-
-    if (needDraw || firstPaint) {
-      needDraw = false;
-      firstPaint = false;
-      try {
-        L = paintApp(ctx, Math.floor(canvas.clientWidth), Math.floor(canvas.clientHeight),
-                     game.view, store);
-        framesPainted++;
-        if (probe) reportPixels();
-      } catch (err) {
-        console.error("[chess] paint failed:", err && err.stack ? err.stack : err);
-      }
-    }
-    requestAnimationFrame(frame);
+  /** Push the current position (and optionally a glide) into the 3D scene. */
+  function pushState(mv = null) {
+    scene.applyState(game.state, game.pendingAnim ? sceneAnim(mv) : null);
+    syncSceneMarkers();
   }
 
-  // ---- hit testing --------------------------------------------------------
-  function hitButton(x, y) {
-    if (!L) return null;
-    const hit = (r) => x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3];
-    const promo = game.view.promotion;
-    if (promo) {
-      for (const [letter, [px, py, pw, ph]] of Object.entries(promo.rects || {})) {
-        if (x >= px && x <= px + pw && y >= py && y <= py + ph) return `promo:${letter}`;
-      }
-      return null;
-    }
-    if (L.soundChip && hit(L.soundChip)) return "sound";
-    if (L.hapticsChip && hit(L.hapticsChip)) return "haptics";
-    for (const [id, [bx, by, bw, bh]] of Object.entries(L.buttons)) {
-      if (x >= bx && x <= bx + bw && y >= by && y <= by + bh) return id;
-    }
-    const [dx, dy, dw, dh] = L.diff;
-    if (x >= dx && x <= dx + dw && y >= dy && y <= dy + dh) {
-      const idx = Math.max(0, Math.min(DIFF_LABELS.length - 1,
-        Math.floor((x - dx) / (dw / DIFF_LABELS.length))));
-      return `diff:${DIFF_LABELS[idx][0]}`;
-    }
-    return null;
-  }
-
-  const squareUnder = (x, y) => (L ? squareAt(L, x, y, game.view.orientation) : null);
-
-  function activate(id) {
-    log("action", id);
-    if (id === "sound") {
-      game.view.soundOn = sound.toggle();
-      if (game.view.soundOn) feedback("select");
-      requestDraw();
-      return;
-    }
-    if (id === "haptics") {
-      game.view.hapticsOn = haptics.toggle();
-      haptics.bump("select");
-      requestDraw();
-      return;
-    }
-    if (id === "new") { cancelAnim(); game.newGame(); game.view.promotion = null; requestDraw(); }
-    else if (id === "undo") {
-      cancelAnim();
-      if (game.undo()) { game.view.promotion = null; feedback("undo"); maybeAI(); }
-      requestDraw();
-    }
-    else if (id === "flip") { game.flip(); requestDraw(); }
-    else if (id.startsWith("diff:")) {
-      game.setDifficulty(id.slice(5));
-      // A search that started on the engine's turn is void once the user takes
-      // over the other side: nobody may move for them in a two-player game.
-      if (game.view.thinking && game.mode === "human") cancelAnim();
-      requestDraw(); maybeAI();
-    }
-    else if (id.startsWith("promo:")) {
-      game.view.promotion = null;
-      game.playPromotion(id.slice(6));
-      afterMove();
-    }
-  }
-
-  function afterMove() {
+  function afterMove(mv) {
     feedback(cueForLastMove());
     const pending = game.pendingAnim;
     game.pendingAnim = null;
-    if (pending) {
-      const [letter, frm, to, rook] = pending;
-      game.view.anim = { letter, frm, to, t: 0 };
-      if (rook) { game.view.anim.rookLetter = rook[0]; game.view.anim.rookFrm = rook[1]; game.view.anim.rookTo = rook[2]; }
-      animStart = performance.now();
-    }
-    requestDraw();
+    pushState(mv);
+    syncUI();
+    maybeAI();
   }
 
-  function cancelAnim() { game.view.anim = null; thinkingToken++; game.view.thinking = false; }
+  function cancelAnim() {
+    scene.finishTweens();
+    thinkingToken++;
+    game.view.thinking = false;
+  }
 
   function maybeAI() {
-    if (!game.aiToMove() || game.view.thinking) { requestDraw(); return; }
+    if (!game.aiToMove() || game.view.thinking) { syncUI(); return; }
     game.view.thinking = true;
-    requestDraw();
+    syncUI();
     const searchId = ++thinkingToken;
     const fen = toFen(game.state);
     const level = game.difficulty;
@@ -486,14 +378,14 @@ export function startApp(canvas) {
     game.view.thinking = false;
     if (move && !game.aiToMove()) {
       log("engine result discarded (engine no longer to move)", sqName(move.frm) + sqName(move.to));
-      requestDraw();
+      syncUI();
       return;
     }
     if (move) {
       log("engine plays", sqName(move.frm) + sqName(move.to), elapsed ? `${Math.round(elapsed)}ms` : "");
       game.play(move);
-      afterMove();
-    } else { requestDraw(); }
+      afterMove(move);
+    } else { syncUI(); }
   }
 
   function flashHint() {
@@ -501,7 +393,7 @@ export function startApp(canvas) {
     if (hintTimer) clearTimeout(hintTimer);
     hintTimer = setTimeout(() => {
       hintTimer = 0;
-      if (game.view.hint) { game.view.hint = ""; requestDraw(); }
+      if (game.view.hint) { game.view.hint = ""; syncUI(); }
     }, 4000);
   }
 
@@ -512,144 +404,315 @@ export function startApp(canvas) {
     if (action.kind === "select") feedback("select");
     else if (action.kind === "deselect" && game.view.hint) feedback("reject");
     if (action.kind === "promote") {
-      game.view.promotion = { sq: action.sq, color: action.color, options: action.options, rects: {} };
-      requestDraw();
+      game.view.promotion = { sq: action.sq, color: action.color, options: action.options };
+      showPromo();
+      syncUI();
       return;
     }
-    if (action.kind === "moved") { afterMove(); return; }
+    if (action.kind === "moved") { afterMove(action.mv); return; }
     flashHint();
-    requestDraw();
+    syncSceneMarkers();
+    syncUI();
   }
 
-  // ---- events -------------------------------------------------------------
-  canvas.addEventListener("pointerdown", (ev) => {
-    sound.unlock();          // must happen inside the gesture, or audio is muted
-    const rect = canvas.getBoundingClientRect();
-    const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
-    const hit = hitButton(x, y);
-    if (hit) { game.view.pressedButton = hit; requestDraw(); }
-    const sq = hit ? null : squareUnder(x, y);
-    if (sq != null) {
-      game.view.pressFx = { sq, k: 1, start: performance.now() };
-      flashCount++;          // observable, unlike the 150 ms transient itself
+  // ---- DOM panel -----------------------------------------------------------
+  const movesList = $("movesList");
+  const promoOverlay = $("promo");
+  const promoOptions = $("promoOptions");
+  const banner = $("banner");
+
+  function buildDiffSeg() {
+    const seg = $("diffSeg");
+    seg.innerHTML = "";
+    for (const [key, label] of DIFF_LABELS) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.setAttribute("role", "radio");
+      b.dataset.diff = key;
+      b.addEventListener("click", () => activate(`diff:${key}`));
+      seg.appendChild(b);
     }
-    canvas.setPointerCapture(ev.pointerId);
-  });
+  }
 
-  canvas.addEventListener("pointerup", (ev) => {
-    const rect = canvas.getBoundingClientRect();
-    const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
-    const pressed = game.view.pressedButton;
-    game.view.pressedButton = null;
-    if (!hoverCapable) game.view.hoverSq = null;
-    const hit = hitButton(x, y);
-    if (pressed && hit === pressed) { activate(hit); return; }
-    if (game.view.promotion) { requestDraw(); return; }
-    if (hit) { requestDraw(); return; }
-    const sq = squareUnder(x, y);
-    if (sq == null) { requestDraw(); return; }
-    onSquare(sq);
-  });
+  function showPromo() {
+    const promo = game.view.promotion;
+    promoOptions.innerHTML = "";
+    for (const mv of promo.options) {
+      const letter = mv.promo;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = GLYPH[promo.color === "w" ? letter : letter.toLowerCase()];
+      if (promo.color === "b") b.classList.add("dark");
+      b.dataset.promo = letter;
+      b.addEventListener("click", () => activate(`promo:${letter}`));
+      promoOptions.appendChild(b);
+    }
+    promoOverlay.classList.remove("hidden");
+  }
 
-  const hoverCapable = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  function materialScore(list) {
+    let s = 0;
+    for (const p of list) s += PIECE_VALUE[p.toUpperCase()] || 0;
+    return s;
+  }
 
-  canvas.addEventListener("pointermove", (ev) => {
-    if (!hoverCapable) return;      // touch: no sticky hover highlight after a tap
-    const rect = canvas.getBoundingClientRect();
-    const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
-    let changed = false;
-    const hit = hitButton(x, y);
-    if (hit !== game.view.hoverButton) { game.view.hoverButton = hit; changed = true; }
-    const sq = hit ? null : squareUnder(x, y);
-    if (sq !== game.view.hoverSq) { game.view.hoverSq = sq; changed = true; }
-    canvas.style.cursor = hit || (sq != null && game.own(sq)) ? "pointer" : "default";
-    if (changed && !game.view.thinking) requestDraw();
-  });
+  function renderMoves() {
+    let html = "";
+    for (let i = 0; i < game.sans.length; i += 2) {
+      const white = game.sans[i] || "";
+      const black = game.sans[i + 1] || "";
+      html += `<li><span class="num">${i / 2 + 1}.</span><span class="mv">${white}</span>` +
+              `<span class="mv">${black}</span></li>`;
+    }
+    movesList.innerHTML = html || `<li><span class="num"></span><span class="mv" style="color:var(--text-dim)">No moves yet</span></li>`;
+    movesList.scrollTop = movesList.scrollHeight;
+  }
 
+  function syncUI() {
+    const v = game.view;
+    $("statusText").textContent = v.status;
+    $("subtitle").textContent = v.subtitle;
+    $("hint").textContent = v.hint;
+
+    // evaluation bar: logistic curve around 0, clamped to the track
+    const pct = Math.max(2, Math.min(98, 100 / (1 + Math.exp(-v.evalCp / 350))));
+    $("evalWhite").style.width = pct.toFixed(1) + "%";
+    const pawns = v.evalCp / 100;
+    $("evalLabel").textContent = (pawns > 0 ? "+" : "") + pawns.toFixed(1);
+
+    // captured material (white's row shows the black pieces it took)
+    const capW = $("capWhite"), capB = $("capBlack");
+    capW.textContent = v.capturedWhite.map((p) => GLYPH[p]).join(" ");
+    capB.textContent = v.capturedBlack.map((p) => GLYPH[p]).join(" ");
+    capW.classList.toggle("light", false);
+    capB.classList.toggle("light", true);
+    const diff = materialScore(v.capturedWhite) - materialScore(v.capturedBlack);
+    $("capWhiteScore").textContent = diff > 0 ? `+${diff}` : "";
+    $("capBlackScore").textContent = diff < 0 ? `+${-diff}` : "";
+
+    renderMoves();
+
+    for (const b of $("diffSeg").children) {
+      const active = (b.dataset.diff === "human" ? "human" : game.difficulty) === b.dataset.diff;
+      b.setAttribute("aria-checked", String(active));
+    }
+    const chipSound = $("chipSound"), chipHaptics = $("chipHaptics");
+    chipSound.setAttribute("aria-pressed", String(v.soundOn));
+    chipHaptics.setAttribute("aria-pressed", String(v.hapticsOn));
+    chipHaptics.disabled = !v.hapticsAvailable;
+
+    if (v.result) {
+      $("bannerHead").textContent = v.resultHeadline;
+      $("bannerDetail").textContent = v.resultDetail;
+      banner.classList.remove("hidden");
+    } else {
+      banner.classList.add("hidden");
+    }
+    if (!v.promotion) promoOverlay.classList.add("hidden");
+  }
+
+  function activate(id) {
+    log("action", id);
+    if (id === "sound") {
+      game.view.soundOn = sound.toggle();
+      if (game.view.soundOn) feedback("select");
+      syncUI();
+      return;
+    }
+    if (id === "haptics") {
+      game.view.hapticsOn = haptics.toggle();
+      haptics.bump("select");
+      syncUI();
+      return;
+    }
+    if (id === "new") {
+      cancelAnim();
+      game.newGame();
+      game.view.promotion = null;
+      pushState();
+      scene.setOrientation(game.view.orientation);
+      syncUI();
+    } else if (id === "undo") {
+      cancelAnim();
+      if (game.undo()) { game.view.promotion = null; feedback("undo"); pushState(); maybeAI(); }
+      syncUI();
+    } else if (id === "flip") {
+      game.flip();
+      scene.setOrientation(game.view.orientation);
+      syncUI();
+    } else if (id === "view") {
+      scene.resetView();
+      scene.setOrientation(game.view.orientation);
+    } else if (id.startsWith("diff:")) {
+      game.setDifficulty(id.slice(5));
+      // A search that started on the engine's turn is void once the user takes
+      // over the other side: nobody may move for them in a two-player game.
+      if (game.view.thinking && game.mode === "human") cancelAnim();
+      syncUI(); maybeAI();
+    } else if (id.startsWith("promo:")) {
+      game.view.promotion = null;
+      afterMove(game.playPromotion(id.slice(6)));
+    }
+  }
+
+  // ---- URL hooks (dev / screenshot harness) --------------------------------
+  const qp = new URLSearchParams(location.search);
+  if (qp.get("difficulty")) game.setDifficulty(qp.get("difficulty"));
+  if (qp.get("fen")) game.loadFen(qp.get("fen"));
+  if (qp.get("fen")) {
+    // A loaded position can be the engine's move and nothing else would ever
+    // start the search: the human cannot move out of turn and no reply arrives.
+    setTimeout(() => maybeAI(), 0);
+  }
+  if (qp.get("flip") === "1") game.flip();
+  if (qp.get("moves")) {
+    for (const uci of qp.get("moves").split(",").filter(Boolean)) {
+      const frm = sqIndex(uci.slice(0, 2)), to = sqIndex(uci.slice(2, 4));
+      const promo = uci.length > 4 ? uci[4].toUpperCase() : undefined;
+      const mv = legalMoves(game.state).find((m) => m.frm === frm && m.to === to &&
+        (promo ? m.promo === promo : !m.promo));
+      if (mv) game.play(mv); else console.warn("scripted move rejected", uci);
+    }
+    game.view.lastMove = game.sans.length
+      ? [sqIndex(qp.get("moves").split(",").pop().slice(0, 2)),
+         sqIndex(qp.get("moves").split(",").pop().slice(2, 4))] : null;
+  }
+  const probe = qp.get("probe") === "1";
+
+  /** Automated visual assertion: sample the rendered canvas so a headless run
+   *  can prove something was actually painted. */
+  function reportPixels() {
+    const w = canvas.width, h = canvas.height;
+    const off = document.createElement("canvas");
+    off.width = w; off.height = h;
+    const c2 = off.getContext("2d");
+    c2.drawImage(canvas, 0, 0);
+    const img = c2.getImageData(0, 0, w, h).data;
+    let lit = 0, opaque = 0;
+    for (let i = 0; i < img.length; i += 4 * 53) {
+      if (img[i + 3] > 10) opaque++;
+      if (img[i] + img[i + 1] + img[i + 2] > 120) lit++;
+    }
+    const at = (x, y) => {
+      const i = (Math.floor(y) * w + Math.floor(x)) * 4;
+      return [img[i], img[i + 1], img[i + 2], img[i + 3]].join(",");
+    };
+    const dpr = window.devicePixelRatio || 1;
+    const [ax, ay] = scene.projectSquare(0);   // a8, client coords
+    console.log("[probe] canvas", w, "x", h, "frames", scene.frameCount,
+      "opaqueSamples", opaque, "litSamples", lit,
+      "| a8", at(ax * dpr, ay * dpr),
+      "| frame", at(w * 0.5, h * 0.94));
+  }
+
+  // ---- events --------------------------------------------------------------
+  $("btnNew").addEventListener("click", () => activate("new"));
+  $("btnUndo").addEventListener("click", () => activate("undo"));
+  $("btnFlip").addEventListener("click", () => activate("flip"));
+  $("btnView").addEventListener("click", () => activate("view"));
+  $("chipSound").addEventListener("click", () => activate("sound"));
+  $("chipHaptics").addEventListener("click", () => activate("haptics"));
+  banner.addEventListener("click", () => banner.classList.add("hidden"));
+  canvas.addEventListener("pointerdown", () => sound.unlock());
   canvas.addEventListener("contextmenu", (ev) => ev.preventDefault());
-
   canvas.addEventListener("pointerleave", () => {
     game.view.hoverSq = null;
-    game.view.hoverButton = null;
+    scene.setHover(null);
     canvas.style.cursor = "default";
-    requestDraw();
   });
 
   window.addEventListener("keydown", (ev) => {
+    if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) return;
     if (ev.key === "Escape") {
       if (game.view.promotion) game.view.promotion = null;
       game.view.selected = null;
       game.view.legal = [];
-      requestDraw();
+      syncSceneMarkers();
+      syncUI();
       return;
     }
     const k = ev.key.toLowerCase();
     if (k === "n") { activate("new"); ev.preventDefault(); }
     else if (k === "u") { activate("undo"); ev.preventDefault(); }
     else if (k === "f") { activate("flip"); ev.preventDefault(); }
+    else if (k === "r") { activate("view"); ev.preventDefault(); }
   });
 
-  new ResizeObserver(resize).observe(canvas);
-  window.addEventListener("resize", resize);
-  window.addEventListener("orientationchange", () => setTimeout(resize, 120));
-  if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
-  resize();
-  requestAnimationFrame(frame);
-  log("ready", game.view.status);
+  new ResizeObserver(() => scene.resize()).observe(canvas.parentElement);
+  window.addEventListener("orientationchange", () => setTimeout(() => scene.resize(), 120));
 
-  // exposed for the automated harness (CDP clicks need viewport coordinates)
-  const currentLayout = () => L || layout(Math.floor(canvas.clientWidth),
-    Math.floor(canvas.clientHeight), game.view.hapticsAvailable !== false);
-  const centerOf = (rect) => {
-    const box = canvas.getBoundingClientRect();
-    return [box.left + rect[0] + rect[2] / 2, box.top + rect[1] + rect[3] / 2];
+  buildDiffSeg();
+  pushState();
+  scene.setOrientation(game.view.orientation);
+  syncUI();
+  log("ready", game.view.status);
+  if (probe) setTimeout(reportPixels, 600);
+
+  // ---- automated harness hooks (viewport coordinates) ----------------------
+  const buttonEl = {
+    new: "btnNew", undo: "btnUndo", flip: "btnFlip", view: "btnView",
+    sound: "chipSound", haptics: "chipHaptics",
+  };
+  const centerOf = (el) => {
+    const r = el.getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2];
   };
   window.__chess = {
-    game, activate, onSquare, paint: () => requestDraw(), ready: true,
-    audio: sound, haptics,
-    squareCenter: (sq) => centerOf(squareRect(currentLayout(), sq, game.view.orientation)),
-    buttonCenter: (id) => centerOf(currentLayout().buttons[id]),
+    game, activate, onSquare, paint: () => syncUI(), ready: true,
+    audio: sound, haptics, scene,
+    squareCenter: (sq) => scene.projectSquare(sq),
+    buttonCenter: (id) => {
+      const el = buttonEl[id] && $(buttonEl[id]);
+      return el ? centerOf(el) : null;
+    },
     diffCenter: (index) => {
-      const [x, y, w, h] = currentLayout().diff;
-      const segW = w / DIFF_LABELS.length;
-      return centerOf([x + segW * index, y, segW, h]);
+      const el = $("diffSeg").children[index];
+      return el ? centerOf(el) : null;
     },
     promoCenter: (letter) => {
-      const rect = (game.view.promotion && game.view.promotion.rects || {})[letter];
-      return rect ? centerOf(rect) : null;
+      const el = promoOptions.querySelector(`button[data-promo="${letter}"]`);
+      return el ? centerOf(el) : null;
     },
-    stats: () => ({
-      fen: toFen(game.state), turn: game.state.turn, thinking: game.view.thinking,
-      selected: game.view.selected, legal: game.view.legal.length,
-      sans: game.sans.slice(), status: game.view.status, inCheck: game.view.inCheck,
-      hint: game.view.hint, orientation: game.view.orientation,
-      result: game.view.result, promotion: Boolean(game.view.promotion),
-      square: currentLayout().sq, frames: framesPainted,
-      // geometry for the mobile layout assertions
-      mode: currentLayout().mode,
-      board: currentLayout().board,
-      buttons: currentLayout().buttons,
-      moves: currentLayout().moves,
-      viewport: [canvas.clientWidth, canvas.clientHeight],
-      dpr: window.devicePixelRatio,
-      soundOn: game.view.soundOn, hapticsOn: game.view.hapticsOn,
-      hapticsAvailable: game.view.hapticsAvailable,
-      cues: sound.played.slice(), lastHaptic: haptics.last, flashes: flashCount,
-      soundChip: currentLayout().soundChip, hapticsChip: currentLayout().hapticsChip,
-      // compact header geometry, so a test can prove the strength chip and the
-      // eval bar keep clear of the sound/haptics toggles
-      chipBox: currentLayout().chipBox || null,
-      evalBox: currentLayout().evalBox || null,
-      emptyMovesText: noMovesNote(game.view),
-    }),
+    stats: () => {
+      const rect = (el) => {
+        const r = el.getBoundingClientRect();
+        return [r.left, r.top, r.width, r.height];
+      };
+      return {
+        fen: toFen(game.state), turn: game.state.turn, thinking: game.view.thinking,
+        selected: game.view.selected, legal: game.view.legal.length,
+        sans: game.sans.slice(), status: game.view.status, inCheck: game.view.inCheck,
+        hint: game.view.hint, orientation: game.view.orientation,
+        result: game.view.result, promotion: Boolean(game.view.promotion),
+        square: game.view.selected, frames: scene.frameCount,
+        mode: game.view.mode,
+        board: rect(canvas),
+        buttons: Object.fromEntries(Object.entries(buttonEl).map(([k, id]) => [k, rect($(id))])),
+        moves: rect(movesList),
+        viewport: [canvas.clientWidth, canvas.clientHeight],
+        dpr: window.devicePixelRatio || 1,
+        soundOn: game.view.soundOn, hapticsOn: game.view.hapticsOn,
+        hapticsAvailable: game.view.hapticsAvailable,
+        cues: sound.played.slice(), lastHaptic: haptics.last, flashes: flashCount,
+        soundChip: rect($("chipSound")), hapticsChip: rect($("chipHaptics")),
+        evalBox: rect($("evalTrack")),
+        emptyMovesText: game.sans.length ? "" : "No moves yet",
+      };
+    },
     pixels: () => {
       const w = canvas.width, h = canvas.height;
-      const img = ctx.getImageData(0, 0, w, h).data;
+      const off = document.createElement("canvas");
+      off.width = w; off.height = h;
+      const c2 = off.getContext("2d");
+      c2.drawImage(canvas, 0, 0);
+      const img = c2.getImageData(0, 0, w, h).data;
       let sum = 0;
       for (let i = 0; i < img.length; i += 4 * 31) sum += img[i] + img[i + 1] + img[i + 2];
       return sum;
     },
   };
+
   return game;
 }
 

@@ -38,6 +38,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         ".json": "application/json",
         ".webmanifest": "application/manifest+json",
         ".svg": "image/svg+xml",
+        ".glb": "model/gltf-binary",
     }
 
     def end_headers(self):

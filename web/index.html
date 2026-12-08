@@ -1,18 +1,81 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
 <title>Chess — Obsidian &amp; Ivory</title>
-<meta name="theme-color" content="#121010">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./js/vendor/three.module.js" } }
+</script>
 </head>
 <body>
-  <canvas id="board" aria-label="Chess board"></canvas>
-  <noscript><p class="fallback">This chess app needs JavaScript enabled.</p></noscript>
-  <script type="module" src="js/app.js"></script>
+<div id="app">
+  <main id="stage">
+    <canvas id="board" aria-label="3D chess board"></canvas>
+    <div id="vignette" aria-hidden="true"></div>
+    <div id="promo" class="overlay hidden" role="dialog" aria-label="Choose promotion">
+      <div id="promoCard">
+        <div class="overlayTitle">Promote to</div>
+        <div id="promoOptions"></div>
+      </div>
+    </div>
+    <div id="banner" class="overlay hidden">
+      <div id="bannerCard">
+        <div id="bannerHead"></div>
+        <div id="bannerDetail"></div>
+      </div>
+    </div>
+  </main>
+
+  <aside id="panel">
+    <header id="panelHead">
+      <h1>Chess <span>Obsidian &amp; Ivory</span></h1>
+      <p id="subtitle">Move 1</p>
+    </header>
+
+    <section id="statusCard" class="card">
+      <div id="statusText">White to move</div>
+      <div id="evalRow">
+        <div id="evalTrack" title="Engine evaluation">
+          <div id="evalWhite"></div>
+          <div id="evalNeedle"></div>
+        </div>
+        <span id="evalLabel">0.0</span>
+      </div>
+    </section>
+
+    <section id="captureCard" class="card">
+      <div class="capRow"><span class="capName">White</span><span id="capWhite" class="capPieces"></span><span id="capWhiteScore" class="capScore"></span></div>
+      <div class="capRow"><span class="capName">Black</span><span id="capBlack" class="capPieces"></span><span id="capBlackScore" class="capScore"></span></div>
+    </section>
+
+    <section id="movesCard" class="card">
+      <div class="cardTitle">Moves</div>
+      <ol id="movesList" tabindex="0"></ol>
+    </section>
+
+    <section id="controlCard" class="card">
+      <div class="seg" id="diffSeg" role="radiogroup" aria-label="Opponent"></div>
+      <div class="btnRow">
+        <button id="btnNew" type="button">New game</button>
+        <button id="btnUndo" type="button">Undo</button>
+        <button id="btnFlip" type="button">Flip</button>
+        <button id="btnView" type="button" title="Reset camera (R)">Reset view</button>
+      </div>
+      <div class="chipRow">
+        <button id="chipSound" class="chip" type="button" aria-pressed="false">Sound</button>
+        <button id="chipHaptics" class="chip" type="button" aria-pressed="false">Haptics</button>
+      </div>
+      <p id="hint" class="hint" aria-live="polite"></p>
+    </section>
+
+    <footer id="panelFoot">
+      Drag a piece to move &middot; drag the background to orbit &middot; scroll to zoom
+    </footer>
+  </aside>
+</div>
+<script type="module" src="js/app.js"></script>
 </body>
 </html>

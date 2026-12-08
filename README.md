@@ -54,7 +54,7 @@ scale, so HiDPI stays crisp; all caches are bounded and cleared on close.
 **Option 1 — the .deb** (double-click, or one command):
 
 ```bash
-sudo apt install ./dist/chess-obsidian-ivory_1.4.2_all.deb
+sudo apt install ./dist/chess-obsidian-ivory_1.5.0_all.deb
 ```
 
 > Use **`apt`**, not `dpkg -i`: plain dpkg does not install dependencies and
@@ -124,27 +124,28 @@ There is no framework to install: `server.py` is a standard-library HTTP server
 and the client is plain ES modules. Nothing is fetched from the network, so the
 app works fully offline.
 
-### How the two builds stay identical
+### How the two builds relate
 
-The web client does not re-describe the artwork by hand. The local exporter
-`tools/export_web_art.py` (not tracked, see Layout)
-serialises the bezier paths, palettes and theme **out of `chess_app/art.py`** into
-`web/js/art-data.js`, and `web/js/render.js` implements the same drawing
-vocabulary (paths, gradients, clip, text) on the Canvas 2D API. The desktop
-paints the identical scene through cairo; the pieces cannot drift apart because
-there is only one definition of them.
+The browser build is **3D**: the board is a real-time Three.js scene with
+sculpted pieces, studio lighting, soft shadows and reflections, instead of the
+desktop build's hand-painted Cairo artwork. The rules engine, AI, sound and
+game flow are still the shared, tested code — only the presentation layer
+diverged.
 
 | Layer | Desktop | Browser |
 |---|---|---|
 | Rules / engine | `chess_app/chesslib.py`, `ai.py` | `web/js/chess.js`, `ai.js` (port) |
-| Scene layout + painting | `ui.py`, `ui_sidebar.py` | `web/js/scene.js` (port) |
-| Artwork | `art.py` | `art-data.js` (generated from `art.py`) |
-| Backend | `cairo_backend.py` | `web/js/render.js` (Canvas 2D) |
+| Scene / artwork | `ui.py`, `art.py` (Cairo) | `web/js/scene3d.js` + `web/assets/pieces.glb` (Three.js) |
+| Audio | synthesised WAVs | `web/js/audio.js` (WebAudio, same cues) |
 | Shell | GTK 4 window | `index.html` + `server.py` |
+
+The piece models are generated from a lathe/silhouette script,
+`tools/build_pieces.py`, which needs Blender (headless) and writes
+`web/assets/pieces.glb`. Re-run it after changing the profiles:
+`blender --background --python tools/build_pieces.py`.
 
 Both rules engines are held to one standard: the same six perft reference
 positions must produce identical node counts, in Python and in JavaScript.
-Changing `art.py` means re-running the exporter: `python3 tools/export_web_art.py`.
 
 ### Testing the web build
 
@@ -162,31 +163,18 @@ can prove the canvas was actually painted.
 
 ### Phones and tablets
 
-The browser build has three layouts and picks one from the viewport, so the same
-URL works on a desktop, a tablet and a phone:
+The 3D scene fills the viewport and the control panel docks beside it on wide
+screens; below 900 px the panel stacks underneath the board. Controls adapt to
+the pointer:
 
-| Viewport | Layout |
-|---|---|
-| ≥ 900 × 600 | desktop: board beside the full sidebar |
-| taller than wide | portrait: header strip, full-width board, big buttons, strength selector, player rows, growing move card |
-| wider than tall | landscape: board on the left, slim control column on the right |
-
-Details that make it usable on a handset:
-
-- **The board is always square and as wide as the screen**, with the frame and
-  rank/file labels kept inside the viewport — nothing is clipped.
-- **Tap targets are at least 44 px** (buttons 46 px), and every control is
-  reachable without scrolling: the canvas is the whole page.
-- **No hover state on touch.** The hover ring is only enabled for devices that
-  report a fine pointer, so a tap never leaves a square looking pre-selected.
-- **Capture rows and the move card come back** in place of the desktop sidebar:
-  pieces taken, material swing, and a move card that grows as the game goes on
-  (it is dropped entirely on very short screens rather than being squashed).
-- **Safe-area aware.** `viewport-fit=cover` plus `env(safe-area-inset-*)` keep
-  the board clear of notches and the home indicator; the layout measures the
-  safe area instead of painting under system chrome.
-- **Rotation and toolbar changes** trigger a relayout (ResizeObserver plus
-  `visualViewport`), and `100dvh` avoids the classic mobile 100vh overflow.
+- **Drag & drop** moves your pieces (a piece lifts, follows the pointer and
+  snaps back on an illegal target); **tap** selects and shows the legal-move
+  markers.
+- **Orbit** with left-drag on empty board space or the right button, **zoom**
+  with the wheel or a pinch, **reset view** with the View button or `R`.
+- Touch has no hover state, and `viewport-fit=cover` plus
+  `env(safe-area-inset-*)` keep the scene clear of notches; rotation triggers a
+  relayout through a ResizeObserver.
 
 ### Dev URLs
 
@@ -338,8 +326,9 @@ scripts/
   run_web_tests.sh    rules, engine and browser suites
 web/
   index.html, style.css
-  js/                 chess.js, ai.js, scene.js, render.js, app.js, worker.js
-  js/art-data.js      generated from art.py by the exporter — do not hand-edit
+  js/                 chess.js, ai.js, app.js, worker.js, audio.js, scene3d.js
+  js/vendor/          three.js + GLTFLoader + RoomEnvironment (vendored)
+  assets/pieces.glb   generated by tools/build_pieces.py (Blender)
 ```
 
 Developer-only helpers (benchmarks, headless screenshot harnesses, the artwork
