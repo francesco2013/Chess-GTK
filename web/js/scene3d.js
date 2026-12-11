@@ -840,8 +840,15 @@ export class Chess3D {
   }
 
   // ---- projection helpers (used by the test harness) -------------------------
+  // Project the point a user would click for this square: the piece's body
+  // when one stands there, otherwise the centre of the playing surface
+  // (y=0) — the plane squareAtPointer() raycasts against. Projecting the
+  // surface centre of an occupied square can hit the head of a piece one
+  // rank nearer under the perspective camera, and projecting the piece
+  // height of an empty square lands a rank behind.
   projectSquare(sq) {
-    const p = squareToWorld(sq, 0.5).project(this.camera);
+    const y = this.pieces.has(sq) ? 0.42 : 0;
+    const p = squareToWorld(sq, y).project(this.camera);
     const r = this.canvas.getBoundingClientRect();
     return [r.left + (p.x * 0.5 + 0.5) * r.width,
             r.top + (-p.y * 0.5 + 0.5) * r.height];
