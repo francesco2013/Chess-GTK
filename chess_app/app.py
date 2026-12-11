@@ -24,7 +24,7 @@ from .cairo_backend import CairoCanvas, PaintCache  # noqa: E402
 from .chesslib import sq_name  # noqa: E402
 from .controller import Game  # noqa: E402
 from .ui import layout, square_at  # noqa: E402
-from .sound import Sound  # noqa: E402
+from .sound import Music, Sound  # noqa: E402
 from .ui_sidebar import DIFF_LABELS, paint_app  # noqa: E402
 
 APP_ID = "io.github.obsidianivory.Chess"
@@ -70,6 +70,13 @@ class ChessWindow(Gtk.ApplicationWindow):
         if self.sound.player:
             log.info("audio: cues played via %s (sound %s)",
                      self.sound.player, "on" if sound_on else "muted")
+        # The soundtrack is its own preference; --mute silences both. It is
+        # rendered in the background and looped out-of-band, like the cues.
+        music_on = Music.stored_preference() and not opts.get("mute")
+        self.music = Music(self.sound, enabled=music_on)
+        self.game.view.music_on = self.music.enabled
+        if self.music.enabled:
+            self.music.start()
         self._layout_cache: dict | None = None
         self._anim_start = 0.0
         self._anim_timer = 0
@@ -165,6 +172,7 @@ class ChessWindow(Gtk.ApplicationWindow):
         log.info("window closing (draws=%d cache=%s)", self._draw_count,
                  self._cache.stats() if hasattr(self._cache, "stats") else "?")
         self._cancel_anim()
+        self.music.stop()
         if self._hint_timer:
             GLib.source_remove(self._hint_timer)
             self._hint_timer = 0
@@ -224,6 +232,11 @@ class ChessWindow(Gtk.ApplicationWindow):
             cx, cy, cw, ch = chip
             if cx <= x <= cx + cw and cy <= y <= cy + ch:
                 return "sound"
+        chip = L.get("music_chip")
+        if chip:
+            cx, cy, cw, ch = chip
+            if cx <= x <= cx + cw and cy <= y <= cy + ch:
+                return "music"
         for bid, (bx, by, bw, bh) in L.get("buttons", {}).items():
             if bx <= x <= bx + bw and by <= y <= by + bh:
                 return bid
@@ -318,6 +331,10 @@ class ChessWindow(Gtk.ApplicationWindow):
             log.info("sound %s", "on" if v.sound_on else "muted")
             if v.sound_on:
                 self.sound.play("select")
+            self._redraw()
+        elif bid == "music":
+            v.music_on = self.music.toggle()
+            log.info("music %s", "on" if v.music_on else "off")
             self._redraw()
         elif bid.startswith("diff:"):
             self.game.set_difficulty(bid.split(":", 1)[1])

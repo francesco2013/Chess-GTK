@@ -8,6 +8,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import wave
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -83,6 +84,26 @@ try:
     original = snd.render_cue("move")
     check("synthesis is deterministic", list(again) == list(original))
 
+    # ---- soundtrack synthesis ----------------------------------------------
+    phrase = snd.render_music_phrase(duration=4.0)
+    check("music phrase renders the requested duration",
+          len(phrase) == int(4.0 * snd.MUSIC_RATE), str(len(phrase)))
+    peak = max(abs(v) for v in phrase)
+    check("music phrase is audible but not clipped",
+          0.02 < peak <= 0.981, f"peak {peak:.3f}")
+    mean = sum(phrase) / len(phrase)
+    check("music phrase has no DC offset", abs(mean) < 0.02, f"mean {mean:+.4f}")
+    check("music synthesis is deterministic",
+          list(snd.render_music_phrase(duration=4.0)) == list(phrase))
+
+    short = [0.5, 0.4, 0.3, 0.2, 0.1]
+    xf = 2                                   # two samples of crossfade
+    stitched = snd.assemble_loops(short, loops=3, xfade=xf / snd.MUSIC_RATE)
+    expected_len = 3 * len(short) - 2 * xf
+    check("loop assembly splices copies with a crossfade",
+          len(stitched) == expected_len, f"{len(stitched)} vs {expected_len}")
+    check("loop assembly never clips", max(abs(v) for v in stitched) <= 1.0 + 1e-9)
+
     # ---- playback plumbing ------------------------------------------------
     check("play reports success when a player exists", s.play("move") is True)
     check("unknown cue is ignored", s.play("nope") is False)
@@ -116,6 +137,33 @@ try:
         check("unwritable state dir degrades to silence", result is False)
     except Exception as exc:                        # pragma: no cover
         check("unwritable state dir degrades to silence", False, repr(exc))
+
+    # ---- soundtrack player plumbing ----------------------------------------
+    check("music defaults to on", snd.Music.stored_preference(tmp) is True)
+    m = snd.Music(s, enabled=True)               # shares the sound state dir
+    real_render, real_write = snd.render_music, snd.write_wav
+    wrote = []
+    snd.render_music = lambda *a, **k: [0.1] * 1000
+    snd.write_wav = lambda path, samples, rate=None: wrote.append((path, len(samples)))
+    try:
+        m.start()
+        deadline = time.time() + 10
+        while not wrote and time.time() < deadline:
+            time.sleep(0.02)
+        check("soundtrack is rendered in the background", bool(wrote))
+        check("soundtrack is handed to the writer once",
+              len(wrote) == 1 and wrote[0][1] == 1000, str(wrote))
+        m.stop()
+        m.stop()                                   # idempotent
+        time.sleep(0.05)
+    finally:
+        snd.render_music, snd.write_wav = real_render, real_write
+    check("disabling music returns False", m.set_enabled(False) is False)
+    settings = __import__("json").load(open(s._prefs_path()))
+    check("music preference merges with the sound one",
+          settings.get("music") is False and "sound" in settings, str(settings))
+    check("music preference is readable back",
+          snd.Music.stored_preference(tmp) is False)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

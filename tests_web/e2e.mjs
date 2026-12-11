@@ -1,6 +1,6 @@
 // End-to-end tests in a real headless Chromium, driving trusted mouse events.
 //   node tests_web/e2e.mjs
-import { launch, connect, evaluate, waitFor, click, screenshot } from "../tools/cdp.mjs";
+import { launch, connect, evaluate, waitFor, click, screenshot, killTree } from "../tools/cdp.mjs";
 
 let pass = 0, fail = 0;
 const check = (name, cond, detail = "") => {
@@ -33,7 +33,14 @@ try {
   await sleep(300);
   let s = await stats();
   check("boots to the start position", s.turn === "w" && s.sans.length === 0);
-  check("board laid out", s.square >= 44, `square=${s.square}`);
+  // the laid-out square must be big enough to tap: measure the on-screen
+  // square size from the a1→h1 projection (stats().square is the selection now)
+  const sqPx = await evaluate(cdp, `(() => {
+    const [ax, ay] = window.__chess.squareCenter(56);   // a1
+    const [bx, by] = window.__chess.squareCenter(63);   // h1
+    return Math.hypot(bx - ax, by - ay) / 7;
+  })()`);
+  check("board laid out", sqPx >= 44, `square=${sqPx.toFixed(1)}px`);
   check("canvas actually painted", (await pixels()) > 1000, `pixels=${await pixels()}`);
   check("status reads white to move", s.status === "White to move", s.status);
 
@@ -207,13 +214,13 @@ try {
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
 
   // ---- 8b. compact header keeps clear of the toggles ---------------------
-  // The sound/haptics toggles own the top-right corner of the compact header.
-  // The strength chip ("CLUB") used to be painted underneath them — the
-  // speaker icon sat on top of the word, and the eval bar ran under both.
+  // The sound/music/haptics toggles own the top-right corner of the compact
+  // header. The strength chip ("CLUB") used to be painted underneath them —
+  // the speaker icon sat on top of the word, and the eval bar ran under both.
   const overlaps = (a, b) => Boolean(a && b) && a[0] < b[0] + b[2] &&
     b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
   const clearOfToggles = (st) => {
-    const toggles = [st.soundChip, st.hapticsChip].filter(Boolean);
+    const toggles = [st.soundChip, st.musicChip, st.hapticsChip].filter(Boolean);
     return Boolean(st.chipBox) && !toggles.some((t) => overlaps(st.chipBox, t)) &&
       !toggles.some((t) => overlaps(st.evalBox, t));
   };
@@ -221,7 +228,7 @@ try {
     await emulate(vw, vh, 3);
     s = await stats();
     check(`${vw}x${vh} strength chip clears the toggles`, clearOfToggles(s),
-      JSON.stringify({ chip: s.chipBox, toggles: [s.soundChip, s.hapticsChip] }));
+      JSON.stringify({ chip: s.chipBox, toggles: [s.soundChip, s.musicChip, s.hapticsChip] }));
     check(`${vw}x${vh} header boxes stay on screen`,
       inside(s.chipBox, vw, vh) && inside(s.evalBox, vw, vh),
       JSON.stringify({ chip: s.chipBox, eval: s.evalBox }));
@@ -272,10 +279,11 @@ try {
   });
   await emulate(390, 844, 3);
   s = await stats();
-  check("sound and vibration toggles are on screen",
-    inside(s.soundChip, 390, 844) && inside(s.hapticsChip, 390, 844));
+  check("sound, music and vibration toggles are on screen",
+    inside(s.soundChip, 390, 844) && inside(s.musicChip, 390, 844) &&
+    inside(s.hapticsChip, 390, 844));
   check("toggles are properly sized",
-    s.soundChip[2] >= 20 && s.hapticsChip[2] >= 20);
+    s.soundChip[2] >= 20 && s.musicChip[2] >= 20 && s.hapticsChip[2] >= 20);
 
   const cuesBefore = s.cues.length;
   const flashesBefore = s.flashes;
@@ -310,6 +318,26 @@ try {
   check("muting stops new cues", s.cues.length === mutedFrom,
     `${s.cues.length - mutedFrom} cues while muted`);
   check("muted play still works", s.sans.length >= 3, JSON.stringify(s.sans));
+
+  // ---- 9b. the soundtrack toggle ------------------------------------------
+  // Music is independent of the sound-effects mute: turning the cues off must
+  // not silence the soundtrack, and the music chip must own its own state.
+  const tapChip = async (rect) => {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: rect[0] + rect[2] / 2, y: rect[1] + rect[3] / 2, id: 1 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await sleep(150);
+  };
+  check("muting the cues leaves the soundtrack alone",
+    s.musicOn === true, JSON.stringify({ soundOn: s.soundOn, musicOn: s.musicOn }));
+  await tapChip(s.musicChip);
+  s = await stats();
+  check("the music toggle switches off", s.musicOn === false);
+  check("switching off stops the soundtrack", s.musicPlaying === false);
+  await tapChip(s.musicChip);
+  s = await stats();
+  check("the music toggle switches back on", s.musicOn === true);
 
   // ---- 10. switching to two players mid-search --------------------------- #
   // A search that started on the engine's turn used to land anyway, moving a
@@ -349,5 +377,5 @@ try {
   process.exitCode = fail ? 1 : 0;
 } finally {
   try { cdp && cdp.close(); } catch (e) {}
-  proc.kill("SIGKILL");
+  killTree(proc);
 }

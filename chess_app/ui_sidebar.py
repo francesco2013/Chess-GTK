@@ -140,6 +140,38 @@ def _sound_chip(cv: Canvas, L: dict, view: View) -> None:
         cv.line(cx + 2.0, cy - 4.6, cx + 7.6, cy + 4.6, ink, 1.5, 0.95)
 
 
+def _music_chip(cv: Canvas, L: dict, view: View) -> None:
+    """Soundtrack toggle: a pair of eighth notes, struck through when off."""
+    rect = L.get("music_chip")
+    if not rect:
+        return
+    x, y, w, h = rect
+    on = getattr(view, "music_on", True)
+    cx, cy = x + w / 2, y + h / 2
+    rr = 6.0
+    cv.rect(x, y, w, h, ("solid", "#000000", 0.30), radius=rr)
+    cv.stroke([("M", x + rr, y), ("L", x + w - rr, y), ("L", x + w, y + rr),
+               ("L", x + w, y + h - rr), ("L", x + w - rr, y + h),
+               ("L", x + rr, y + h), ("L", x, y + h - rr), ("L", x, y + rr), ("Z",)],
+              THEME["gold_soft"] if on else "#3A302A", 1.0, alpha=0.95 if on else 0.7)
+    ink = THEME["gold_hi"] if on else THEME["text_faint"]
+    # two note heads (bezier circles) with stems joined by a beam
+    r = 2.4
+    k = 0.5523 * r
+    for hx, hy in ((cx - 3.2, cy + 4.4), (cx + 3.4, cy + 3.2)):
+        cv.fill([("M", hx - r, hy),
+                 ("C", hx - r, hy - k, hx - k, hy - r, hx, hy - r),
+                 ("C", hx + k, hy - r, hx + r, hy - k, hx + r, hy),
+                 ("C", hx + r, hy + k, hx + k, hy + r, hx, hy + r),
+                 ("C", hx - k, hy + r, hx - r, hy + k, hx - r, hy), ("Z",)],
+                ("solid", ink, 0.95))
+    cv.line(cx - 1.0, cy + 4.2, cx - 1.0, cy - 5.6, ink, 1.4, 0.95)
+    cv.line(cx + 5.6, cy + 3.0, cx + 5.6, cy - 6.6, ink, 1.4, 0.95)
+    cv.line(cx - 1.0, cy - 5.6, cx + 5.6, cy - 6.6, ink, 2.2, 0.95)
+    if not on:
+        cv.line(cx - 6.5, cy + 6.5, cx + 6.5, cy - 6.5, ink, 1.5, 0.95)
+
+
 def _button(cv: Canvas, rect, label, hover=False, pressed=False):
     x, y, w, h = rect
     if pressed:
@@ -330,6 +362,9 @@ def draw_sidebar_dynamic(cv: Canvas, L: dict, view: View) -> None:
 
     # ---- sound toggle ------------------------------------------------------ #
     _sound_chip(cv, L, view)
+
+    # ---- soundtrack toggle ------------------------------------------------- #
+    _music_chip(cv, L, view)
 
     # ---- difficulty / mode segmented control ------------------------------ #
     dx, dy, dw, dh = L["diff"]

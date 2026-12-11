@@ -156,8 +156,17 @@ export class Sound {
 
   /** Must be called from inside a user gesture before anything is audible. */
   unlock() {
+    const ctx = this.ensureContext();
+    if (!ctx) return false;
+    if (ctx.state === "suspended") ctx.resume();
+    return true;
+  }
+
+  /** Create the shared AudioContext if needed; silent until something resumes
+   *  it, so it is safe to call outside a user gesture. */
+  ensureContext() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return false;
+    if (!Ctx) return null;
     if (!this.ctx) {
       this.ctx = new Ctx();
       const master = this.ctx.createGain();
@@ -165,8 +174,7 @@ export class Sound {
       master.connect(this.ctx.destination);
       this.synth = new Synth(this.ctx, master);
     }
-    if (this.ctx.state === "suspended") this.ctx.resume();
-    return true;
+    return this.ctx;
   }
 
   setEnabled(on) {
@@ -194,6 +202,216 @@ export class Sound {
     this.synth.master.gain.setValueAtTime(before, t + 0.001);
     this.played.push(kind);
     return true;
+  }
+}
+
+// ---------------------------------------------------------------- music ----
+// The ambient soundtrack: a slow, endless D-minor wash (Dm - Bb - F - C at
+// 60 bpm) built from warm detuned pads, a soft bass root and a sparse melody
+// wandering the D natural minor scale. Like the cues above it is synthesised
+// live — nothing is downloaded — and it lives on its own gain node, so the
+// sound-effects toggle and the music toggle never interfere with each other.
+
+const MUSIC_KEY = "chess.music";
+const MUSIC_LEVEL = 0.5;        // overall soundtrack level, well under the cues
+const BEAT = 1.0;               // 60 bpm
+const CHORD_BEATS = 8;
+const CHORD_DUR = CHORD_BEATS * BEAT;
+
+// Dm - Bb - F - C: pensive, never quite resolving, so it loops without a seam.
+const CHORDS = [
+  { pad: [146.83, 174.61, 220.00, 293.66], bass: 73.42 },   // D minor
+  { pad: [116.54, 146.83, 174.61, 233.08], bass: 58.27 },   // B-flat
+  { pad: [174.61, 220.00, 261.63], bass: 87.31 },           // F
+  { pad: [130.81, 164.81, 196.00], bass: 65.41 },           // C
+];
+// D natural minor, from D4 up to D5
+const SCALE = [293.66, 329.63, 349.23, 392.00, 440.00, 466.16, 523.25, 587.33];
+const MELODY_SLOTS = [0.5, 2.0, 3.5, 5.0, 6.5];   // beats within a chord
+
+/** Same deterministic linear congruential generator the desktop build uses,
+ *  so the melody wanders the same way in both builds. */
+function lcg(seed) {
+  let state = seed & 0x7fffffff;
+  return () => {
+    state = (1103515245 * state + 12345) & 0x7fffffff;
+    return state / 0x7fffffff;
+  };
+}
+
+export class Music {
+  constructor(sound, enabled = true) {
+    this.sound = sound;
+    this.enabled = enabled;
+    this.playing = false;
+    this._gain = null;
+    this._timer = 0;
+    this._nextChord = 0;
+    this._chordIdx = 0;
+    this._rng = lcg(0x5eed);
+  }
+
+  static storedPreference() {
+    try {
+      const raw = window.localStorage.getItem(MUSIC_KEY);
+      return raw === null ? true : raw === "1";
+    } catch (err) {
+      return true;                       // private mode: just default to on
+    }
+  }
+
+  persist() {
+    try { window.localStorage.setItem(MUSIC_KEY, this.enabled ? "1" : "0"); }
+    catch (err) { /* storage disabled — preference lives for this session */ }
+  }
+
+  /** Fade the soundtrack in. Safe to call repeatedly, and safe to call before
+   *  a user gesture: it simply will not sound until the AudioContext runs. */
+  start() {
+    if (!this.enabled || this.playing) return false;
+    const ctx = this.sound.ensureContext();
+    if (!ctx) return false;
+    if (ctx.state === "suspended") ctx.resume();
+    if (!this._gain) {
+      this._gain = ctx.createGain();
+      this._gain.gain.value = 0.0001;
+      this._gain.connect(ctx.destination);
+    }
+    const t = ctx.currentTime + 0.05;
+    const g = this._gain.gain;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(Math.max(0.0001, g.value), t);
+    g.linearRampToValueAtTime(MUSIC_LEVEL, t + 2.5);
+    this._nextChord = t + 0.15;
+    this._chordIdx = 0;
+    this.playing = true;
+    this._timer = setInterval(() => this._tick(), 250);
+    this._tick();
+    return true;
+  }
+
+  stop() {
+    if (!this.playing) return;
+    this.playing = false;
+    clearInterval(this._timer);
+    this._timer = 0;
+    const ctx = this.sound.ctx;
+    const gain = this._gain;
+    this._gain = null;
+    if (!ctx || !gain) return;
+    const t = ctx.currentTime;
+    const g = gain.gain;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(Math.max(0.0001, g.value), t);
+    g.linearRampToValueAtTime(0.0001, t + 1.2);
+    setTimeout(() => { try { gain.disconnect(); } catch (err) { /* already gone */ } }, 1600);
+  }
+
+  setEnabled(on) {
+    this.enabled = Boolean(on);
+    this.persist();
+    if (this.enabled) this.start();
+    else this.stop();
+    return this.enabled;
+  }
+
+  toggle() {
+    return this.setEnabled(!this.enabled);
+  }
+
+  // -- scheduling -----------------------------------------------------------
+  // A small look-ahead scheduler: every quarter second it queues whatever
+  // chords start within the next ~1.6 s, so timing never depends on timer
+  // jitter and the pads can overlap their releases seamlessly.
+  _tick() {
+    const ctx = this.sound.ctx;
+    if (!this.playing || !ctx) return;
+    const horizon = ctx.currentTime + 1.6;
+    while (this._nextChord < horizon) {
+      this._scheduleChord(this._chordIdx % CHORDS.length, this._nextChord);
+      this._nextChord += CHORD_DUR;
+      this._chordIdx += 1;
+    }
+  }
+
+  _scheduleChord(idx, t0) {
+    const chord = CHORDS[idx];
+    for (const hz of chord.pad) this._pad(t0, hz, CHORD_DUR + 2.6);
+    this._bass(t0, chord.bass, CHORD_DUR);
+    this._melody(t0);
+    if (idx % 2 === 1) this._note(t0 + 6 * BEAT, 880.0, 0.013, "sine", 2.4);
+  }
+
+  /** Sustained pad voice: two slightly detuned sines beating against each
+   *  other, with a slow attack and release so chords melt into one another. */
+  _pad(t0, hz, dur) {
+    const ctx = this.sound.ctx;
+    const attack = 2.2, release = 2.6;
+    for (const detune of [0.9985, 1.0015]) {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.value = hz * detune;
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, t0);
+      env.gain.linearRampToValueAtTime(0.05, t0 + attack);
+      env.gain.setValueAtTime(0.05, t0 + dur - release);
+      env.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(env).connect(this._gain);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.05);
+    }
+  }
+
+  /** Bass root: a soft sine swelled under the pad. */
+  _bass(t0, hz, dur) {
+    const ctx = this.sound.ctx;
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.value = hz;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(0.06, t0 + 0.6);
+    env.gain.setValueAtTime(0.06, t0 + dur - 1.4);
+    env.gain.linearRampToValueAtTime(0.0001, t0 + dur + 0.6);
+    osc.connect(env).connect(this._gain);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.7);
+  }
+
+  /** Three jittered notes per chord, random-walking the scale so the melody
+   *  is never the same twice but always stays inside the harmony. */
+  _melody(t0) {
+    const rng = this._rng;
+    const slots = MELODY_SLOTS.slice();
+    const times = [];
+    for (let n = 0; n < 3; n++) {
+      const i = Math.floor(rng() * slots.length);
+      times.push(t0 + slots.splice(i, 1)[0] + (rng() - 0.5) * 0.3);
+    }
+    times.sort((a, b) => a - b);
+    let step = Math.floor(rng() * SCALE.length);
+    for (const t of times) {
+      step = Math.max(0, Math.min(SCALE.length - 1,
+        step + [-2, -1, -1, 0, 1, 1, 2][Math.floor(rng() * 7)]));
+      const hz = SCALE[step];
+      this._note(t, hz, 0.055, "triangle", 2.6 + rng() * 1.4);
+      if (rng() < 0.35) this._note(t, hz * 2, 0.016, "sine", 1.8);
+    }
+  }
+
+  /** One plucked-but-long note: quick attack, long exponential decay. */
+  _note(t, hz, gain, type, decay) {
+    const ctx = this.sound.ctx;
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.value = hz;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(gain, t + 0.03);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+    osc.connect(env).connect(this._gain);
+    osc.start(t);
+    osc.stop(t + decay + 0.05);
   }
 }
 

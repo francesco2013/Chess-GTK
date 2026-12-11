@@ -6,7 +6,7 @@ import {
   outcome, san, sqIndex, sqName, toFen,
 } from "./chess.js";
 import { chooseMove, evaluate, LEVELS } from "./ai.js";
-import { Sound, Haptics } from "./audio.js";
+import { Sound, Haptics, Music } from "./audio.js";
 import { Chess3D } from "./scene3d.js";
 
 const COLOR_NAME = { w: "White", b: "Black" };
@@ -25,7 +25,7 @@ function newView(state) {
   return {
     state, orientation: "w", selected: null, legal: [], lastMove: null, checkSq: null,
     hoverSq: null, status: "White to move", subtitle: "", mode: "ai",
-    difficulty: "club", thinking: false, soundOn: false, hapticsOn: false,
+    difficulty: "club", thinking: false, soundOn: false, musicOn: false, hapticsOn: false,
     hapticsAvailable: false, hint: "", resultHeadline: "", resultDetail: "",
     anim: null, capturedWhite: [], capturedBlack: [], result: null, promotion: null,
     evalCp: 0, inCheck: false, checkReplies: 0, checkAllKing: false,
@@ -246,8 +246,10 @@ export function startApp(canvas) {
   const $ = (id) => document.getElementById(id);
   const game = new Game();
   const sound = new Sound(Sound.storedPreference());
+  const music = new Music(sound, Music.storedPreference());
   const haptics = new Haptics();
   game.view.soundOn = sound.enabled;
+  game.view.musicOn = music.enabled;
   game.view.hapticsOn = haptics.enabled;
   game.view.hapticsAvailable = haptics.available;
 
@@ -499,6 +501,7 @@ export function startApp(canvas) {
     }
     const chipSound = $("chipSound"), chipHaptics = $("chipHaptics");
     chipSound.setAttribute("aria-pressed", String(v.soundOn));
+    $("chipMusic").setAttribute("aria-pressed", String(v.musicOn));
     chipHaptics.setAttribute("aria-pressed", String(v.hapticsOn));
     chipHaptics.disabled = !v.hapticsAvailable;
 
@@ -517,6 +520,11 @@ export function startApp(canvas) {
     if (id === "sound") {
       game.view.soundOn = sound.toggle();
       if (game.view.soundOn) feedback("select");
+      syncUI();
+      return;
+    }
+    if (id === "music") {
+      game.view.musicOn = music.toggle();
       syncUI();
       return;
     }
@@ -612,9 +620,11 @@ export function startApp(canvas) {
   $("btnFlip").addEventListener("click", () => activate("flip"));
   $("btnView").addEventListener("click", () => activate("view"));
   $("chipSound").addEventListener("click", () => activate("sound"));
+  $("chipMusic").addEventListener("click", () => activate("music"));
   $("chipHaptics").addEventListener("click", () => activate("haptics"));
   banner.addEventListener("click", () => banner.classList.add("hidden"));
-  canvas.addEventListener("pointerdown", () => sound.unlock());
+  // first gesture: let Web Audio run, and start the soundtrack if it is on
+  canvas.addEventListener("pointerdown", () => { sound.unlock(); music.start(); });
   canvas.addEventListener("contextmenu", (ev) => ev.preventDefault());
   canvas.addEventListener("pointerleave", () => {
     game.view.hoverSq = null;
@@ -652,7 +662,7 @@ export function startApp(canvas) {
   // ---- automated harness hooks (viewport coordinates) ----------------------
   const buttonEl = {
     new: "btnNew", undo: "btnUndo", flip: "btnFlip", view: "btnView",
-    sound: "chipSound", haptics: "chipHaptics",
+    sound: "chipSound", music: "chipMusic", haptics: "chipHaptics",
   };
   const centerOf = (el) => {
     const r = el.getBoundingClientRect();
@@ -660,7 +670,7 @@ export function startApp(canvas) {
   };
   window.__chess = {
     game, activate, onSquare, paint: () => syncUI(), ready: true,
-    audio: sound, haptics, scene,
+    audio: sound, music, haptics, scene,
     squareCenter: (sq) => scene.projectSquare(sq),
     buttonCenter: (id) => {
       const el = buttonEl[id] && $(buttonEl[id]);
@@ -692,10 +702,13 @@ export function startApp(canvas) {
         moves: rect(movesList),
         viewport: [canvas.clientWidth, canvas.clientHeight],
         dpr: window.devicePixelRatio || 1,
-        soundOn: game.view.soundOn, hapticsOn: game.view.hapticsOn,
+        soundOn: game.view.soundOn, musicOn: game.view.musicOn,
+        hapticsOn: game.view.hapticsOn,
         hapticsAvailable: game.view.hapticsAvailable,
         cues: sound.played.slice(), lastHaptic: haptics.last, flashes: flashCount,
-        soundChip: rect($("chipSound")), hapticsChip: rect($("chipHaptics")),
+        soundChip: rect($("chipSound")), musicChip: rect($("chipMusic")),
+        hapticsChip: rect($("chipHaptics")),
+        musicPlaying: music.playing,
         evalBox: rect($("evalTrack")),
         emptyMovesText: game.sans.length ? "" : "No moves yet",
       };

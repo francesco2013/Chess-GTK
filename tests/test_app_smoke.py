@@ -126,6 +126,30 @@ win._cache = None
 # otherwise answer `win.sound` with a fresh _Mock on every access.
 from chess_app.sound import Sound                       # noqa: E402
 win.sound = Sound(enabled=True, state_dir=tempfile.mkdtemp(prefix="chess-sound-smoke-"))
+
+
+class _FakeMusic:
+    """Records soundtrack toggles; nothing is rendered or played in tests."""
+
+    def __init__(self, sound):
+        self.sound = sound
+        self.enabled = True
+        self.starts = self.stops = 0
+
+    def start(self):
+        self.starts += 1
+        return True
+
+    def stop(self):
+        self.stops += 1
+
+    def toggle(self):
+        self.enabled = not self.enabled
+        return self.enabled
+
+
+win.music = _FakeMusic(win.sound)
+win.game.view.music_on = win.music.enabled
 win._closing = False
 win._frames = type("T", (), {"should_log": lambda self, force=False: False})()
 win._draw_count = 0
@@ -316,6 +340,21 @@ check("sound chip has a hit rect", len(chip) == 4 and chip[2] == 22)
 check("sound chip is hit-tested",
       win._hit_button(chip[0] + chip[2] / 2, chip[1] + chip[3] / 2) == "sound")
 
+# ---- soundtrack wiring ------------------------------------------------------
+win._activate("music")
+check("music chip turns the soundtrack off", win.game.view.music_on is False)
+check("music toggle persists through the engine object", win.music.enabled is False)
+win._activate("music")
+check("music chip turns the soundtrack back on", win.game.view.music_on is True)
+
+mchip = win.layout["music_chip"]
+check("music chip has a hit rect", len(mchip) == 4 and mchip[2] == 22)
+check("music chip is hit-tested",
+      win._hit_button(mchip[0] + mchip[2] / 2, mchip[1] + mchip[3] / 2) == "music")
+check("sound and music chips do not overlap",
+      mchip[0] + mchip[2] <= chip[0] or chip[0] + chip[2] <= mchip[0]
+      or mchip[1] + mchip[3] <= chip[1] or chip[1] + chip[3] <= mchip[1])
+
 # ---- empty move list names the side that is actually to move ---------------
 from chess_app.ui_sidebar import no_moves_note            # noqa: E402
 
@@ -339,6 +378,21 @@ Gtk.HeaderBar = _Mock
 Gtk.Label = _Mock
 GLib = REPO.GLib
 GLib._idle.clear()
+# The constructors below run the full __init__, which starts the soundtrack in
+# the background: stub that out (no rendering in the test) and point the state
+# dir at a temp folder so the preference read is clean.
+_saved_xdg = os.environ.get("XDG_STATE_HOME")
+os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp(prefix="chess-smoke-state-")
+from chess_app import sound as sound_mod                   # noqa: E402
+music_starts = []
+
+
+def _recording_start(self):
+    music_starts.append(self)
+    return True
+
+
+sound_mod.Music.start = _recording_start
 loaded = ChessWindow(app=None, opts={
     "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"})
 check("loaded FEN keeps the engine on move", loaded.game.state.turn == "b")
@@ -355,6 +409,15 @@ for _fn, _args in list(GLib._idle):
     _fn(*_args)
 check("human-to-move FEN leaves the engine idle", quiet.game.view.thinking is False)
 quiet.game.view.thinking = False
+check("soundtrack starts on launch", len(music_starts) == 2
+      and music_starts[0] is loaded.music and music_starts[1] is quiet.music,
+      str(len(music_starts)))
+check("soundtrack is on by default in a fresh state dir",
+      loaded.game.view.music_on is True and quiet.game.view.music_on is True)
+if _saved_xdg is None:
+    os.environ.pop("XDG_STATE_HOME", None)
+else:
+    os.environ["XDG_STATE_HOME"] = _saved_xdg
 
 _STUB_PATCH.stop()   # remove the stubs again; nothing is left behind
 
