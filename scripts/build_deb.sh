@@ -26,6 +26,10 @@ cp -r "$SRC/chess_app" "$STAGE/usr/lib/$APP/chess_app"
 cp -r "$SRC/web" "$STAGE/usr/lib/$APP/web"
 install -m 0644 "$SRC/server.py" "$STAGE/usr/lib/$APP/server.py"
 find "$STAGE/usr/lib/$APP" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+if [ ! -f "$STAGE/usr/lib/$APP/web/assets/music/CREDITS.txt" ]; then
+    echo "web/assets/music (recordings and CREDITS.txt) is missing" >&2
+    exit 1
+fi
 install -m 0644 "$SRC/README.md" "$STAGE/usr/share/doc/$APP/README.md"
 install -m 0644 "$SRC/assets/icon.png" "$STAGE/usr/share/icons/hicolor/512x512/apps/$APP.png"
 
@@ -133,7 +137,7 @@ Version: $VERSION
 Architecture: all
 Maintainer: Chess App Bot <chess-app-bot@localhost>
 Installed-Size: $SIZE
-Depends: python3 (>= 3.10), python3-gi, python3-gi-cairo, gir1.2-gtk-4.0
+Depends: python3 (>= 3.10), python3-gi, python3-gi-cairo, gir1.2-gtk-4.0, gir1.2-gstreamer-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good
 Suggests: fonts-inter, fonts-cantarell, fonts-cormorant-garamond
 Section: games
 Priority: optional
@@ -145,6 +149,8 @@ Description: Hand-painted GTK4 chess game
  Features a complete rules engine (castling, en passant, promotion, draw
  detection), a built-in alpha-beta engine with three strengths, two-player
  mode, legal-move hints, piece animation, an evaluation bar and a move list.
+ Audio includes an original synthesised soundtrack and ten recorded jazz and
+ classical tracks, with independent music volume and shuffle/Next controls.
  .
  Ships a browser build with identical rules, engine and appearance: run
  chess-obsidian-ivory-web to serve it on localhost and open a tab.

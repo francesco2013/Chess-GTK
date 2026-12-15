@@ -1,9 +1,10 @@
-// Sound for the browser build, synthesised with the Web Audio API.
+// Sound for the browser build.
 //
-// No audio files are shipped: every cue is generated from oscillators and a
-// short noise burst, which keeps the app a handful of tiny text files and means
-// it works offline with nothing to download. Call unlock() from a user gesture
-// (browsers refuse to start audio otherwise).
+// Move cues and Ivory Avenue are generated from oscillators and noise with the
+// Web Audio API. The recorded jazz and classical tracks are the shared Ogg
+// files in assets/music, loaded one at a time through HTMLAudioElement. Call
+// unlock()/start() from a user gesture (browsers refuse to start audio
+// otherwise); a saved on-mode waits for that gesture.
 
 const PREF_KEY = "chess.sound";
 
@@ -219,7 +220,17 @@ export class Sound {
 // at a time, and loops forever. It lives on its own gain node, so the
 // sound-effects toggle and the music toggle never interfere with each other.
 
-const MUSIC_KEY = "chess.music";
+const MUSIC_LEGACY_KEY = "chess.music";
+const MUSIC_MODE_KEY = "chess.music.mode";
+const MUSIC_VOLUME_KEY = "chess.music.volume";
+export const MUSIC_LIBRARY_URL = "api/music";
+export const MUSIC_MODES = [
+  ["off", "Off"], ["jazz", "Jazz"], ["classical", "Classical"], ["ivory", "Ivory Avenue"],
+];
+export const MUSIC_MODE_LABELS = Object.fromEntries(MUSIC_MODES);
+const MUSIC_MODE_KEYS = MUSIC_MODES.map(([key]) => key);
+const MUSIC_GENRES = ["jazz", "classical"];
+const MUSIC_DEFAULT_MODE = "ivory";
 const MUSIC_LEVEL = 0.9;        // overall soundtrack level, kept under the cues
 const JAZZ_BPM = 120;
 const BEAT = 60 / JAZZ_BPM;
@@ -384,11 +395,80 @@ export function jazzBassLine(barIndex) {
   return notes;
 }
 
+function clampVolume(value) {
+  const number = Math.round(Number(value));
+  if (!Number.isFinite(number)) return 100;
+  return Math.max(0, Math.min(100, number));
+}
+
+function normaliseMode(value) {
+  return MUSIC_MODE_KEYS.includes(value) ? value : MUSIC_DEFAULT_MODE;
+}
+
+/** A shuffled order that never puts the previous track first again. */
+class ShuffleList {
+  constructor(tracks, rng = Math.random) {
+    this.tracks = tracks.slice();
+    this.rng = rng;
+    this.lastId = null;
+    this.order = [];
+    this.index = 0;
+    this._reshuffle();
+  }
+
+  _id(track) {
+    return track ? (track.url || track.file || track.title) : null;
+  }
+
+  _reshuffle() {
+    const order = this.tracks.slice();
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(this.rng() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    if (order.length > 1 && this.lastId !== null
+        && this._id(order[0]) === this.lastId) {
+      [order[0], order[1]] = [order[1], order[0]];
+    }
+    this.order = order;
+    this.index = 0;
+  }
+
+  get current() {
+    return this.order.length ? this.order[this.index] : null;
+  }
+
+  advance() {
+    const id = this._id(this.current);
+    if (id !== null) this.lastId = id;
+    if (this.index + 1 < this.order.length) this.index += 1;
+    else this._reshuffle();
+    return this.current;
+  }
+}
+
 export class Music {
-  constructor(sound, enabled = true) {
+  constructor(sound, mode = MUSIC_DEFAULT_MODE, volume = 100, options = {}) {
+    if (typeof mode === "boolean") mode = mode ? "ivory" : "off";
     this.sound = sound;
-    this.enabled = enabled;
-    this.playing = false;
+    this.mode = normaliseMode(mode);
+    this.lastMode = this.mode !== "off" ? this.mode : "ivory";
+    this.volume = clampVolume(volume);
+    this.library = null;
+    this.libraryError = "";
+    this.libraryUrl = options.libraryUrl || MUSIC_LIBRARY_URL;
+    this.creditsUrl = "assets/music/CREDITS.txt";
+    this.onChange = options.onChange || null;
+    this._rng = options.rng || Math.random;
+    this._createAudio = options.createAudio || null;
+    this._playlists = {};
+    this.currentTrack = null;
+    this._audio = null;
+    this._currentUrl = "";
+    this._libraryPromise = null;
+    this._pendingStart = false;
+
+    this._synthOn = false;
     this._gain = null;
     this._lead = null;
     this._comp = null;
@@ -398,26 +478,247 @@ export class Music {
     this._timer = 0;
     this._nextBar = 0;
     this._barIdx = 0;
+
+    if (options.library) this._installLibrary(options.library);
   }
 
-  static storedPreference() {
+  static _storage() {
     try {
-      const raw = window.localStorage.getItem(MUSIC_KEY);
-      return raw === null ? true : raw === "1";
+      return typeof window !== "undefined" ? window.localStorage : null;
     } catch (err) {
-      return true;                       // private mode: just default to on
+      return null;
     }
   }
 
-  persist() {
-    try { window.localStorage.setItem(MUSIC_KEY, this.enabled ? "1" : "0"); }
-    catch (err) { /* storage disabled — preference lives for this session */ }
+  /** The new mode key, migrating the old boolean "chess.music" value. */
+  static storedMode() {
+    const storage = Music._storage();
+    if (!storage) return MUSIC_DEFAULT_MODE;
+    let raw = null;
+    try { raw = storage.getItem(MUSIC_MODE_KEY); } catch (err) { raw = null; }
+    if (MUSIC_MODE_KEYS.includes(raw)) return raw;
+    let legacy = null;
+    try { legacy = storage.getItem(MUSIC_LEGACY_KEY); } catch (err) { legacy = null; }
+    if (legacy !== null && legacy !== undefined) {
+      const migrated = legacy === "0" ? "off" : "ivory";
+      try { storage.setItem(MUSIC_MODE_KEY, migrated); } catch (err) { /* ignore */ }
+      return migrated;
+    }
+    return MUSIC_DEFAULT_MODE;
   }
 
-  /** Fade the soundtrack in. Safe to call repeatedly, and safe to call before
-   *  a user gesture: it simply will not sound until the AudioContext runs. */
+  static storedVolume() {
+    const storage = Music._storage();
+    if (!storage) return 100;
+    let raw = null;
+    try { raw = storage.getItem(MUSIC_VOLUME_KEY); } catch (err) { raw = null; }
+    if (raw === null || raw === undefined) return 100;
+    return clampVolume(raw);
+  }
+
+  static storedPreference() {
+    return Music.storedMode() !== "off";
+  }
+
+  get enabled() {
+    return this.mode !== "off";
+  }
+
+  get playing() {
+    if (this.mode === "ivory") return this._synthOn;
+    if (MUSIC_GENRES.includes(this.mode)) {
+      return Boolean(this._audio && !this._audio.paused);
+    }
+    return false;
+  }
+
+  get title() {
+    if (this.mode === "off") return "Music off";
+    if (this.mode === "ivory") return JAZZ.title;
+    if (this.libraryError) return "Music unavailable";
+    if (!this.library) return "Loading music…";
+    if (!this.currentTrack) {
+      const label = (MUSIC_MODE_LABELS[this.mode] || "Music").toLowerCase();
+      return `No ${label} tracks found`;
+    }
+    return this.currentTrack.title || "Untitled";
+  }
+
+  get byline() {
+    if (this.mode === "off") return "";
+    if (this.mode === "ivory") return "Synthesised in the app";
+    if (this.libraryError) return "Could not load the music library";
+    if (!this.library) return "Loading…";
+    const track = this.currentTrack;
+    if (!track) return "";
+    if (track.byline) return track.byline;
+    return [track.composer, track.performer].filter(Boolean).join(" · ");
+  }
+
+  get canNext() {
+    return MUSIC_GENRES.includes(this.mode)
+      && Boolean(this.library && this.library[this.mode]
+        && this.library[this.mode].length);
+  }
+
+  persist() {
+    try {
+      const storage = Music._storage();
+      storage.setItem(MUSIC_MODE_KEY, this.mode);
+      storage.setItem(MUSIC_LEGACY_KEY, this.mode === "off" ? "0" : "1");
+      storage.setItem(MUSIC_VOLUME_KEY, String(this.volume));
+    } catch (err) { /* storage disabled — preference lives for this session */ }
+  }
+
+  _notify() {
+    if (typeof this.onChange === "function") {
+      try { this.onChange(); } catch (err) { /* UI errors never stop audio */ }
+    }
+  }
+
+  // -- library --------------------------------------------------------------
+  _installLibrary(data) {
+    const source = data || {};
+    this.library = {
+      jazz: Array.isArray(source.jazz) ? source.jazz.slice() : [],
+      classical: Array.isArray(source.classical) ? source.classical.slice() : [],
+    };
+    this.creditsUrl = source.credits_url || "assets/music/CREDITS.txt";
+    this.libraryError = "";
+    this._playlists = {};
+    this._setCurrentForMode();
+    this._notify();
+  }
+
+  /** Fetch the server-scanned library once. No sound starts here. */
+  load() {
+    if (this.library) return Promise.resolve(true);
+    if (this._libraryPromise) return this._libraryPromise;
+    if (typeof fetch !== "function") {
+      this.library = { jazz: [], classical: [] };
+      this.libraryError = "fetch unavailable";
+      this._notify();
+      return Promise.resolve(false);
+    }
+    this._libraryPromise = fetch(this.libraryUrl, { cache: "no-store" })
+      .then((response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      })
+      .then((data) => {
+        this._installLibrary(data);
+        if (this._pendingStart && MUSIC_GENRES.includes(this.mode)) {
+          this._pendingStart = false;
+          this._startRecorded();
+        }
+        return true;
+      })
+      .catch((err) => {
+        this.library = { jazz: [], classical: [] };
+        this.libraryError = err && err.message ? err.message : String(err);
+        this.currentTrack = null;
+        this._notify();
+        return false;
+      });
+    return this._libraryPromise;
+  }
+
+  _ensurePlaylist(genre) {
+    if (this._playlists[genre]) return this._playlists[genre];
+    if (!this.library) return null;
+    const tracks = this.library[genre] || [];
+    if (!tracks.length) return null;
+    const playlist = new ShuffleList(tracks, this._rng);
+    this._playlists[genre] = playlist;
+    return playlist;
+  }
+
+  _setCurrentForMode() {
+    if (MUSIC_GENRES.includes(this.mode)) {
+      const playlist = this._ensurePlaylist(this.mode);
+      this.currentTrack = playlist ? playlist.current : null;
+    } else {
+      this.currentTrack = null;
+    }
+  }
+
+  // -- choices --------------------------------------------------------------
+  setMode(mode) {
+    const next = normaliseMode(mode);
+    if (next === this.mode) return this.mode;
+    this._stopCurrent();
+    if (this.mode !== "off") this.lastMode = this.mode;
+    this.mode = next;
+    this._setCurrentForMode();
+    this.persist();
+    this._notify();
+    return this.mode;
+  }
+
+  setVolume(value) {
+    this.volume = clampVolume(value);
+    if (this.mode === "ivory" && this._gain) {
+      const ctx = this.sound.ctx;
+      if (ctx) {
+        const target = Math.max(0.0001, MUSIC_LEVEL * this.volume / 100);
+        const t = ctx.currentTime + 0.02;
+        const gain = this._gain.gain;
+        gain.cancelScheduledValues(t);
+        gain.setValueAtTime(Math.max(0.0001, gain.value), t);
+        gain.linearRampToValueAtTime(target, t + 0.2);
+      }
+    }
+    if (this._audio) this._audio.volume = this.volume / 100;
+    this.persist();
+    this._notify();
+    return this.volume;
+  }
+
+  setEnabled(on) {
+    if (on) {
+      if (this.mode === "off") this.setMode(this.lastMode);
+      this.start();
+    } else {
+      if (this.mode !== "off") this.lastMode = this.mode;
+      this.setMode("off");
+      this.stop();
+    }
+    return this.enabled;
+  }
+
+  toggle() {
+    return this.setEnabled(!this.enabled);
+  }
+
+  /** A user gesture entry point; starts whichever source the mode selects. */
   start() {
-    if (!this.enabled || this.playing) return false;
+    if (this.mode === "off") return false;
+    if (this.mode === "ivory") return this._startSynth();
+    if (MUSIC_GENRES.includes(this.mode)) return this._startRecorded();
+    return false;
+  }
+
+  stop() {
+    this._stopSynth();
+    this._stopRecorded();
+    this._notify();
+  }
+
+  next() {
+    if (!MUSIC_GENRES.includes(this.mode)) return false;
+    const playlist = this._ensurePlaylist(this.mode);
+    if (!playlist) return false;
+    const active = this.playing;
+    playlist.advance();
+    this.currentTrack = playlist.current;
+    if (active) this._startRecorded();
+    this._notify();
+    return this.currentTrack !== null;
+  }
+
+  // -- synthesised Ivory Avenue --------------------------------------------
+  _startSynth() {
+    if (this._synthOn) return true;
     const ctx = this.sound.ensureContext();
     if (!ctx) return false;
     if (ctx.state === "suspended") ctx.resume();
@@ -425,8 +726,6 @@ export class Music {
       this._gain = ctx.createGain();
       this._gain.gain.value = 0.0001;
       this._gain.connect(ctx.destination);
-      // Per-instrument buses keep the mix tidy, and the lead bus carries the
-      // vibraphone's gentle motor tremolo.
       const bus = () => {
         const gain = ctx.createGain();
         gain.gain.value = 1;
@@ -447,21 +746,23 @@ export class Music {
       this._lfo = lfo;
     }
     const t = ctx.currentTime + 0.05;
-    const g = this._gain.gain;
-    g.cancelScheduledValues(t);
-    g.setValueAtTime(Math.max(0.0001, g.value), t);
-    g.linearRampToValueAtTime(MUSIC_LEVEL, t + 2.5);
+    const target = Math.max(0.0001, MUSIC_LEVEL * this.volume / 100);
+    const gain = this._gain.gain;
+    gain.cancelScheduledValues(t);
+    gain.setValueAtTime(Math.max(0.0001, gain.value), t);
+    gain.linearRampToValueAtTime(target, t + 2.5);
     this._nextBar = t + 0.15;
     this._barIdx = 0;
-    this.playing = true;
+    this._synthOn = true;
     this._timer = setInterval(() => this._tick(), 250);
     this._tick();
+    this._notify();
     return true;
   }
 
-  stop() {
-    if (!this.playing) return;
-    this.playing = false;
+  _stopSynth() {
+    if (!this._synthOn && !this._gain && !this._timer) return;
+    this._synthOn = false;
     clearInterval(this._timer);
     this._timer = 0;
     const ctx = this.sound.ctx;
@@ -473,7 +774,12 @@ export class Music {
     this._bass = null;
     this._drums = null;
     this._lfo = null;
-    if (!ctx || !gain) return;
+    if (!ctx || !gain) {
+      if (lfo) {
+        try { lfo.stop(); } catch (err) { /* already stopped */ }
+      }
+      return;
+    }
     const t = ctx.currentTime;
     const g = gain.gain;
     g.cancelScheduledValues(t);
@@ -485,16 +791,95 @@ export class Music {
     }, 1600);
   }
 
-  setEnabled(on) {
-    this.enabled = Boolean(on);
-    this.persist();
-    if (this.enabled) this.start();
-    else this.stop();
-    return this.enabled;
+  // -- recorded jazz / classical ------------------------------------------
+  _makeAudio() {
+    if (!this._audio) {
+      const audio = this._createAudio ? this._createAudio() : new Audio();
+      audio.preload = "auto";
+      audio.volume = this.volume / 100;
+      audio.addEventListener("ended", () => this._onEnded(audio));
+      this._audio = audio;
+    }
+    return this._audio;
   }
 
-  toggle() {
-    return this.setEnabled(!this.enabled);
+  _startRecorded() {
+    if (!MUSIC_GENRES.includes(this.mode)) return false;
+    if (!this.library) {
+      this._pendingStart = true;
+      this.load();
+      return false;
+    }
+    const playlist = this._ensurePlaylist(this.mode);
+    if (!playlist) {
+      this.currentTrack = null;
+      this._notify();
+      return false;
+    }
+    if (!this.currentTrack) this.currentTrack = playlist.current;
+    const track = this.currentTrack;
+    if (!track || !track.url) return false;
+    if (this._audio && this._currentUrl === track.url && !this._audio.paused) {
+      return true;
+    }
+    let audio;
+    try {
+      audio = this._makeAudio();
+    } catch (err) {
+      this.libraryError = err && err.message ? err.message : String(err);
+      return false;
+    }
+    if (this._currentUrl !== track.url) {
+      try { audio.pause(); } catch (err) { /* not playing */ }
+      audio.src = track.url;
+      this._currentUrl = track.url;
+    }
+    audio.volume = this.volume / 100;
+    let play = null;
+    try {
+      play = audio.play();
+    } catch (err) {
+      this._pendingStart = true;
+      this._notify();
+      return false;
+    }
+    if (play && typeof play.catch === "function") {
+      play.catch(() => {
+        this._pendingStart = true;
+        this._notify();
+      });
+    }
+    this._notify();
+    return true;
+  }
+
+  _stopRecorded() {
+    const audio = this._audio;
+    if (audio) {
+      try { audio.pause(); } catch (err) { /* already paused */ }
+      try {
+        if (typeof audio.removeAttribute === "function") audio.removeAttribute("src");
+        else audio.src = "";
+        if (typeof audio.load === "function") audio.load();
+      } catch (err) { /* ignore a detached element */ }
+    }
+    this._currentUrl = "";
+    this._pendingStart = false;
+  }
+
+  _stopCurrent() {
+    this._stopSynth();
+    this._stopRecorded();
+  }
+
+  _onEnded(audio) {
+    if (audio !== this._audio) return;
+    if (!MUSIC_GENRES.includes(this.mode)) return;
+    const playlist = this._ensurePlaylist(this.mode);
+    if (!playlist) return;
+    playlist.advance();
+    this.currentTrack = playlist.current;
+    this._startRecorded();
   }
 
   // -- scheduling -----------------------------------------------------------
@@ -503,7 +888,7 @@ export class Music {
   // note tails simply ring across the bar (and loop) boundary.
   _tick() {
     const ctx = this.sound.ctx;
-    if (!this.playing || !ctx || !this._gain) return;
+    if (!this._synthOn || !ctx || !this._gain) return;
     // If the tab was frozen, skip the bars that are wholly in the past
     // instead of dumping a burst of overdue notes into the audio graph.
     if (this._nextBar < ctx.currentTime - 0.25) {

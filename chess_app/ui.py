@@ -11,7 +11,33 @@ from dataclasses import dataclass, field
 from .art import PALETTES, E, RR, piece_color_key, piece_parts
 from .canvas import Canvas, mix, shade
 from .chesslib import FILES, Move, State, sq_name
-from .themes import THEME
+from .music_library import MUSIC_MODES
+
+# --------------------------------------------------------------------------- #
+#  Theme
+# --------------------------------------------------------------------------- #
+THEME = {
+    "bg_top": "#1B1512",
+    "bg_bot": "#0B0908",
+    "panel": "#191411",
+    "panel_top": "#211A16",
+    "panel_bot": "#141010",
+    "panel_edge": "#332821",
+    "gold": "#C9A227",
+    "gold_hi": "#EBCF82",
+    "gold_soft": "#8B6F2E",
+    "text": "#F0E8D9",
+    "text_dim": "#A99B89",
+    "text_faint": "#6E6357",
+    "light_a": "#F7EBD1",
+    "light_b": "#DCC79F",
+    "dark_a": "#8C6243",
+    "dark_b": "#5E3F28",
+    "frame_a": "#33251C",
+    "frame_b": "#120D0A",
+    "red": "#C4533B",
+    "green": "#7C9A5A",
+}
 
 PAD = 28
 SQ_MIN = 44
@@ -52,7 +78,12 @@ class View:
     hint: str = ""                                  # transient explanation
     sound_on: bool = True                           # speaker toggle state
     music_on: bool = True                           # soundtrack toggle state
-    snow_phase: float = 0.0                         # Christmas snowfall animation
+    music_mode: str = "ivory"                       # off/jazz/classical/ivory
+    music_title: str = "Ivory Avenue"
+    music_byline: str = "Synthesised in the app"
+    music_volume: int = 100
+    music_has_next: bool = False
+    music_panel: bool = False                       # open music dialog
 
 
 # --------------------------------------------------------------------------- #
@@ -80,7 +111,9 @@ def layout(w: int, h: int) -> dict:
 
     y = sy + 4
     L["title"] = (sx, y, sw)
-    y += 62
+    y = sy + 60
+    L["now_playing"] = (sx, y, sw, 24)
+    y = sy + 88
     L["turn"] = (sx, y, sw, 74)
     y += 88
     L["players"] = (sx, y, sw, 116)
@@ -99,8 +132,35 @@ def layout(w: int, h: int) -> dict:
     # speaker and music toggles, in the title row
     L["sound_chip"] = (sx + sw - 26, sy + 6, 22, 22)
     L["music_chip"] = (sx + sw - 54, sy + 6, 22, 22)
-    L["theme_chip"] = (sx + sw - 82, sy + 6, 22, 22)
+    L["music_modal"] = _music_modal_layout(w, h)
     return L
+
+
+def _music_modal_layout(w: int, h: int) -> dict:
+    """Geometry for the music chooser, shared by painting and hit-testing."""
+    mw = min(470, max(340, w - 80))
+    mh = 346
+    mx = (w - mw) / 2
+    my = (h - mh) / 2
+    pad = 24
+    inner = mw - 2 * pad
+    gap = 6
+    mode_w = (inner - gap * (len(MUSIC_MODES) - 1)) / len(MUSIC_MODES)
+    modes = tuple(
+        (key, (mx + pad + i * (mode_w + gap), my + 146, mode_w, 34))
+        for i, (key, _label) in enumerate(MUSIC_MODES)
+    )
+    return {
+        "rect": (mx, my, mw, mh),
+        "modes": modes,
+        "next": (mx + pad, my + 194, 140, 32),
+        "volume_label": (mx + pad, my + 238, inner, 16),
+        "volume_track": (mx + pad + 36, my + 263, inner - 72, 12),
+        "volume_down": (mx + pad, my + 257, 28, 26),
+        "volume_up": (mx + pad + inner - 28, my + 257, 28, 26),
+        "credits": (mx + pad, my + 294, 156, 30),
+        "close": (mx + mw - pad - 92, my + 294, 92, 30),
+    }
 
 
 def square_rect(L: dict, sq: int, orientation: str) -> tuple[float, float, float, float]:
@@ -239,9 +299,6 @@ def _paint_body(cv: Canvas, letter: str, x: float, y: float, size: float,
     cv.fill(box, ("spec",), alpha)
     cv.fill(box, ("ao",), alpha)
     cv.pop()
-    if THEME.get("is_christmas"):
-        from .christmas import paint_piece_accents
-        paint_piece_accents(cv, letter, x, y, size, lift, alpha)
 
 
 def _sprite_painter(letter: str, size: float, shadow: bool):
@@ -265,9 +322,8 @@ def draw_piece(cv: Canvas, letter: str, x: float, y: float, size: float,
     if glow > 0:
         _paint_glow(cv, x, y, size, lift, glow)
     if cv.sprites_enabled() and abs(lift) < 0.01:
-        surf, pad = cv.piece_sprite(
-            f"{letter}{'s' if shadow else 'n'}:{THEME['key']}", size,
-            _sprite_painter(letter, size, shadow))
+        surf, pad = cv.piece_sprite(f"{letter}{'s' if shadow else 'n'}", size,
+                                    _sprite_painter(letter, size, shadow))
         cv.blit(surf, x - pad, y - pad, alpha)
         return
     if shadow:
@@ -302,7 +358,7 @@ def draw_board_static(cv: Canvas, L: dict, view: View):
     # wooden frame
     cv.fill(RR(fx, fy, fw, fh, 16),
             ("lin", (0.1, 0.0), (0.55, 1.0),
-             [(0.0, THEME["frame_a"], 1.0), (0.42, THEME["frame_mid"], 1.0),
+             [(0.0, THEME["frame_a"], 1.0), (0.42, "#261B14", 1.0),
               (1.0, THEME["frame_b"], 1.0)]))
     cv.stroke(RR(fx, fy, fw, fh, 16), THEME["gold_soft"], 1.1, alpha=0.42)
     # bevel: light along the top edge, shadow along the bottom
@@ -328,11 +384,9 @@ def draw_board_static(cv: Canvas, L: dict, view: View):
     cv.fill([("M", bx, by), ("L", bx + board, by), ("L", bx + board, by + board),
              ("L", bx, by + board), ("Z",)], ("solid", THEME["dark_b"], 1.0))
     light_paint = ("lin", (0.0, 0.0), (0.30, 1.0),
-                   [(0.0, THEME["light_a"], 1.0), (0.55, THEME["light_mid"], 1.0),
-                    (1.0, THEME["light_b"], 1.0)])
+                   [(0.0, "#F8ECD3", 1.0), (0.55, "#EDDCB8", 1.0), (1.0, "#DFCBA4", 1.0)])
     dark_paint = ("lin", (0.0, 0.0), (0.30, 1.0),
-                  [(0.0, THEME["dark_a"], 1.0), (0.55, THEME["dark_mid"], 1.0),
-                   (1.0, THEME["dark_b"], 1.0)])
+                  [(0.0, "#96674A", 1.0), (0.55, "#7C5233", 1.0), (1.0, "#5B3E27", 1.0)])
     for r in range(8):
         for f in range(8):
             x, y = bx + f * sq, by + r * sq
@@ -350,14 +404,9 @@ def draw_board_static(cv: Canvas, L: dict, view: View):
     # inner shadow where the board meets the frame
     cv.stroke(RR(bx - 1, by - 1, board + 2, board + 2, 2), "#000000", 3.2, alpha=0.28)
 
-    if THEME.get("is_christmas"):
-        from .christmas import decorate_board, decorate_frame
-        decorate_board(cv, L)
-        decorate_frame(cv, L)
-
     # coordinates, in the frame margin
     cv.grad_box = (fx, fy, fx + fw, fy + fh)
-    label = THEME["board_label"]
+    label = "#D8C7A6"
     for i in range(8):
         f = i if view.orientation == "w" else 7 - i
         tracked(cv, bx + i * sq + sq / 2, by + board + fw_px * 0.14, FILES[f],

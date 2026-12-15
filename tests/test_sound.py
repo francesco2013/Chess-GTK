@@ -8,7 +8,6 @@ import os
 import shutil
 import sys
 import tempfile
-import time
 import wave
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -188,47 +187,6 @@ try:
     except Exception as exc:                        # pragma: no cover
         check("unwritable state dir degrades to silence", False, repr(exc))
 
-    # ---- soundtrack player plumbing ----------------------------------------
-    check("music defaults to on", snd.Music.stored_preference(tmp) is True)
-    m = snd.Music(s, enabled=True)               # shares the sound state dir
-    old_ambient = os.path.join(tmp, "sounds", "music.wav")
-    os.makedirs(os.path.dirname(old_ambient), exist_ok=True)
-    with open(old_ambient, "wb") as fh:
-        fh.write(b"old ambient cache")
-    check("new soundtrack uses a cache-busting filename",
-          os.path.basename(m.path) == snd.MUSIC_FILE
-          and snd.MUSIC_FILE != "music.wav", m.path)
-    real_render, real_write = snd.render_music, snd.write_wav
-    wrote = []
-    snd.render_music = lambda *a, **k: [0.1] * 1000
-    def fake_write(path, samples, rate=None):
-        wrote.append((path, len(samples)))
-        with open(path, "wb") as fh:             # enough for the atomic rename
-            fh.write(b"RIFF")
-    snd.write_wav = fake_write
-    try:
-        m.start()
-        deadline = time.time() + 10
-        while (not wrote or not os.path.exists(m.path)) and time.time() < deadline:
-            time.sleep(0.02)
-        check("soundtrack is rendered in the background", bool(wrote))
-        check("soundtrack is handed to the writer once",
-              len(wrote) == 1 and wrote[0][1] == 1000, str(wrote))
-        check("rendered soundtrack appears at the versioned path",
-              os.path.exists(m.path), m.path)
-        check("old ambient cache is left untouched, not replayed",
-              open(old_ambient, "rb").read() == b"old ambient cache")
-        m.stop()
-        m.stop()                                   # idempotent
-        time.sleep(0.05)
-    finally:
-        snd.render_music, snd.write_wav = real_render, real_write
-    check("disabling music returns False", m.set_enabled(False) is False)
-    settings = __import__("json").load(open(s._prefs_path()))
-    check("music preference merges with the sound one",
-          settings.get("music") is False and "sound" in settings, str(settings))
-    check("music preference is readable back",
-          snd.Music.stored_preference(tmp) is False)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

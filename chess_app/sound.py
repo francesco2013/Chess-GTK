@@ -15,13 +15,14 @@ import json
 import logging
 import math
 import os
+import random
 import shutil
-import struct
 import subprocess
 import threading
-import time
 import wave
 from array import array
+
+from . import music_library as music_lib
 
 log = logging.getLogger("chessapp")
 
@@ -212,8 +213,13 @@ MUSIC_START_FADE = 0.01
 MUSIC_END_FADE = 1.0
 MUSIC_SWING = 2.0 / 3.0                # length of the first swung eighth
 MUSIC_PEAK = 0.85                       # final headroom, safely below clipping
-MUSIC_MIN_RESTART = 5.0                 # a player that dies faster is given up on
 MUSIC_FILE = "music-jazz.wav"           # bumping the name retires old caches
+
+# Music settings live in settings.json next to the cue preference. The legacy
+# "music" boolean is still written for older builds and is read for migration.
+MUSIC_CHOICE_SETTING = "music_choice"
+MUSIC_VOLUME_SETTING = "music_volume"
+MUSIC_LEGACY_SETTING = "music"
 
 # root: bass MIDI note; third/fifth/seventh: semitones above it; voicing:
 # the piano's rootless right hand (MIDI notes, comfortable middle register).
@@ -722,6 +728,29 @@ def _save_setting(state_dir: str | None, key: str, value) -> None:
         log.debug("could not persist %s preference: %s", key, exc)
 
 
+def _save_settings(state_dir: str | None, updates: dict) -> None:
+    """Merge several keys in one write (used for mode + legacy mirrors)."""
+    settings = _load_settings(state_dir)
+    settings.update(updates)
+    try:
+        os.makedirs(state_dir or _default_state_dir(), exist_ok=True)
+        with open(_settings_path(state_dir), "w", encoding="utf-8") as fh:
+            json.dump(settings, fh)
+    except OSError as exc:
+        log.debug("could not persist %s: %s", ", ".join(updates), exc)
+
+
+def _legacy_music_enabled(value) -> bool:
+    """Interpret the old boolean-ish "music" value; missing means on."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        return value.strip().lower() not in ("", "0", "false", "off", "no")
+    return True
+
+
 class Sound:
     """Generates cues on demand and plays them without blocking the UI thread."""
 
@@ -820,54 +849,320 @@ class Sound:
 
 
 class Music:
-    """The happy jazz soundtrack: rendered once, then looped in the background.
+    """The soundtrack: Ivory Avenue, shuffled jazz/classical, or silence.
 
-    Like the cues, nothing is shipped: the first run synthesises "Ivory
-    Avenue" — a 32-bar, 120 bpm swing tune — into a WAV in the state directory
-    (a few seconds of CPU, cached afterwards) and hands it to the system
-    player. The cached filename is versioned, so an older ambient soundtrack
-    left behind by a previous release is never replayed. A watchdog keeps the
-    player going for as long as music is enabled; a player that dies
-    immediately is given up on rather than respawned in a tight loop. With no
-    player installed the game simply stays silent.
+    The synthesised tune is still rendered once and cached; the recordings are
+    scanned from the shared web/assets/music tree and played by GStreamer (or
+    gst-play-1.0/ffplay when the GStreamer bindings are unavailable). One
+    worker owns playback and a shuffled library is advanced at every EOS;
+    the blocking play loop never runs on the UI thread.
     """
 
-    def __init__(self, sound: Sound, enabled: bool = True,
-                 state_dir: str | None = None):
+    SYNTH_BYLINE = "Synthesised in the app"
+
+    def __init__(self, sound: Sound, enabled: bool | None = None,
+                 state_dir: str | None = None, *, mode: str | None = None,
+                 volume: int | None = None, library=None,
+                 player_factory=None, rng=None, on_change=None):
         self.sound = sound
         self.state_dir = state_dir or sound.state_dir
         self.path = os.path.join(self.state_dir, "sounds", MUSIC_FILE)
-        self.enabled = enabled
-        self.playing = False
-        self._thread: threading.Thread | None = None
-        self._proc: subprocess.Popen | None = None
-        self._stop = threading.Event()
-        self._lock = threading.Lock()
+        self._migrate_settings(self.state_dir)
 
-    # -- lifecycle -----------------------------------------------------------
+        if mode is None:
+            if enabled is None:
+                mode = self.stored_mode(self.state_dir)
+            else:
+                mode = (music_lib.MUSIC_MODE_IVORY if enabled
+                        else music_lib.MUSIC_MODE_OFF)
+        self.mode = music_lib.normalise_mode(mode)
+        self.last_mode = (self.mode if self.mode != music_lib.MUSIC_MODE_OFF
+                          else music_lib.MUSIC_MODE_IVORY)
+        if volume is None:
+            volume = self.stored_volume(self.state_dir)
+        self.volume = music_lib.clamp_volume(volume)
+        self._library = (library if library is not None
+                         else music_lib.scan_library())
+        self._player_factory = player_factory or music_lib.create_backend
+        self._rng = rng or random.Random()
+        self._playlists: dict[str, music_lib.Playlist] = {}
+        self._current: music_lib.Track | None = None
+        self.playing = False
+        self.on_change = on_change
+
+        self._lock = threading.RLock()
+        self._session = 0
+        self._thread: threading.Thread | None = None
+        self._stop_event: threading.Event | None = None
+        self._track_abort: threading.Event | None = None
+        self._backend: music_lib.MusicBackend | None = None
+        self._set_current_locked()
+
+    # -- preferences --------------------------------------------------------
+    @classmethod
+    def _migrate_settings(cls, state_dir: str | None = None) -> None:
+        """Turn a legacy boolean "music" into the new mode setting."""
+        settings = _load_settings(state_dir)
+        if settings.get(MUSIC_CHOICE_SETTING) in music_lib.MUSIC_MODE_KEYS:
+            return
+        if MUSIC_LEGACY_SETTING not in settings:
+            return
+        choice = (music_lib.MUSIC_MODE_IVORY
+                  if _legacy_music_enabled(settings[MUSIC_LEGACY_SETTING])
+                  else music_lib.MUSIC_MODE_OFF)
+        _save_settings(state_dir, {
+            MUSIC_CHOICE_SETTING: choice,
+            MUSIC_LEGACY_SETTING: choice != music_lib.MUSIC_MODE_OFF,
+        })
+
+    @classmethod
+    def stored_mode(cls, state_dir: str | None = None) -> str:
+        settings = _load_settings(state_dir)
+        choice = settings.get(MUSIC_CHOICE_SETTING)
+        if choice in music_lib.MUSIC_MODE_KEYS:
+            return choice
+        if MUSIC_LEGACY_SETTING in settings:
+            return (music_lib.MUSIC_MODE_IVORY
+                    if _legacy_music_enabled(settings[MUSIC_LEGACY_SETTING])
+                    else music_lib.MUSIC_MODE_OFF)
+        return music_lib.MUSIC_DEFAULT_MODE
+
+    @classmethod
+    def stored_volume(cls, state_dir: str | None = None) -> int:
+        return music_lib.clamp_volume(
+            _load_settings(state_dir).get(MUSIC_VOLUME_SETTING,
+                                          music_lib.MUSIC_DEFAULT_VOLUME))
+
+    @classmethod
+    def stored_preference(cls, state_dir: str | None = None) -> bool:
+        """Bool view kept for callers that only ask whether music is on."""
+        return cls.stored_mode(state_dir) != music_lib.MUSIC_MODE_OFF
+
+    @classmethod
+    def credits_path(cls):
+        return music_lib.credits_path()
+
+    @property
+    def enabled(self) -> bool:
+        return self.mode != music_lib.MUSIC_MODE_OFF
+
+    def set_volume(self, percent: int) -> int:
+        self.volume = music_lib.clamp_volume(percent)
+        _save_settings(self.state_dir, {MUSIC_VOLUME_SETTING: self.volume})
+        with self._lock:
+            backend = self._backend
+        if backend is not None:
+            try:
+                backend.set_volume(self.volume)
+            except Exception as exc:
+                log.debug("could not change music volume: %s", exc)
+        self._notify()
+        return self.volume
+
+    def _persist_mode(self) -> None:
+        _save_settings(self.state_dir, {
+            MUSIC_CHOICE_SETTING: self.mode,
+            MUSIC_LEGACY_SETTING: self.mode != music_lib.MUSIC_MODE_OFF,
+        })
+
+    # -- library and now playing --------------------------------------------
+    def _set_current_locked(self) -> None:
+        if self.mode in music_lib.MUSIC_GENRES:
+            playlist = self._playlist(self.mode)
+            self._current = playlist.current() if playlist else None
+        else:
+            self._current = None
+
+    def _playlist(self, genre: str) -> music_lib.Playlist | None:
+        playlist = self._playlists.get(genre)
+        if playlist is not None:
+            return playlist
+        tracks = tuple(self._library.get(genre, ()))
+        if not tracks:
+            return None
+        playlist = music_lib.Playlist(tracks, rng=self._rng)
+        self._playlists[genre] = playlist
+        return playlist
+
+    @property
+    def current_track(self):
+        return self._current
+
+    def now_playing(self) -> tuple[str, str]:
+        if self.mode == music_lib.MUSIC_MODE_OFF:
+            return "Music off", ""
+        if self.mode == music_lib.MUSIC_MODE_IVORY:
+            return MUSIC_TITLE, self.SYNTH_BYLINE
+        track = self._current
+        if track is None:
+            label = music_lib.MUSIC_MODE_LABELS.get(self.mode, "Music")
+            return f"No {label.lower()} tracks found", ""
+        return track.title, track.byline
+
+    def has_next(self) -> bool:
+        with self._lock:
+            if self.mode not in music_lib.MUSIC_GENRES:
+                return False
+            playlist = self._playlist(self.mode)
+            return bool(playlist and playlist.order)
+
+    def _notify(self) -> None:
+        callback = self.on_change
+        if callback is None:
+            return
+        try:
+            callback()
+        except Exception as exc:
+            log.debug("music change callback failed: %s", exc)
+
+    # -- mode / playback -----------------------------------------------------
+    def set_mode(self, mode: str) -> str:
+        target = music_lib.normalise_mode(mode)
+        if target == self.mode:
+            if target != music_lib.MUSIC_MODE_OFF:
+                self.start()
+            return self.mode
+        with self._lock:
+            previous = self.mode
+        self._stop_worker()
+        with self._lock:
+            if previous != music_lib.MUSIC_MODE_OFF:
+                self.last_mode = previous
+            self.mode = target
+            self._set_current_locked()
+        self._persist_mode()
+        if (target in music_lib.MUSIC_GENRES
+                and not self._library.get(target)):
+            log.info("no %s recordings found in the shared music library", target)
+        self._notify()
+        if target != music_lib.MUSIC_MODE_OFF:
+            self.start()
+        return self.mode
+
+    def set_enabled(self, on: bool) -> bool:
+        if on:
+            if self.mode == music_lib.MUSIC_MODE_OFF:
+                return self.set_mode(self.last_mode) != music_lib.MUSIC_MODE_OFF
+            self.start()
+            return True
+        if self.mode != music_lib.MUSIC_MODE_OFF:
+            self.last_mode = self.mode
+        self.set_mode(music_lib.MUSIC_MODE_OFF)
+        return False
+
+    def toggle(self) -> bool:
+        return self.set_enabled(not self.enabled)
+
     def start(self) -> bool:
-        """Begin looping the soundtrack (renders in the background if needed)."""
-        if not self.enabled:
+        """Start the selected source in the background."""
+        if self.mode == music_lib.MUSIC_MODE_OFF:
             return False
         with self._lock:
-            self._stop.clear()
+            if (self.mode in music_lib.MUSIC_GENRES
+                    and self._playlist(self.mode) is None):
+                log.info("no %s recordings found in the shared music library",
+                         self.mode)
+                return False
             if self._thread is not None and self._thread.is_alive():
                 return True
-            self._thread = threading.Thread(target=self._run, daemon=True,
-                                            name="music")
-            self._thread.start()
-            return True
+            self._session += 1
+            session = self._session
+            stop_event = threading.Event()
+            self._stop_event = stop_event
+            self._thread = threading.Thread(
+                target=self._run, args=(session, self.mode, stop_event),
+                daemon=True, name="music")
+            thread = self._thread
+        thread.start()
+        return True
+
+    def _stop_worker(self) -> None:
+        with self._lock:
+            self._session += 1
+            stop_event = self._stop_event
+            self._stop_event = None
+            abort = self._track_abort
+            self._track_abort = None
+            backend = self._backend
+            self._backend = None
+            thread = self._thread
+            self._thread = None
+            self.playing = False
+        if stop_event is not None:
+            stop_event.set()
+        if abort is not None:
+            abort.set()
+        if backend is not None:
+            try:
+                backend.stop()
+            except Exception:
+                pass
+        if thread is not None and thread.is_alive():
+            log.debug("stopping music worker session")
 
     def stop(self) -> None:
-        self._stop.set()
-        proc = self._proc
-        if proc is not None and proc.poll() is None:
-            try:
-                proc.terminate()
-            except OSError:
-                pass
+        self._stop_worker()
+        self._notify()
 
-    def _run(self) -> None:
+    def next_track(self) -> bool:
+        with self._lock:
+            if self.mode not in music_lib.MUSIC_GENRES:
+                return False
+            playlist = self._playlist(self.mode)
+            if playlist is None:
+                return False
+            self._current = playlist.advance()
+            abort = self._track_abort
+            if abort is not None:
+                abort.set()
+            alive = self._thread is not None and self._thread.is_alive()
+        self._notify()
+        if not alive:
+            self.start()
+        return self._current is not None
+
+    # -- worker --------------------------------------------------------------
+    def _run(self, session: int, mode: str,
+             stop_event: threading.Event) -> None:
+        try:
+            backend = self._player_factory(self.volume)
+        except Exception as exc:
+            log.debug("could not create music backend: %s", exc)
+            backend = None
+        if backend is None:
+            log.info("no music playback backend available; "
+                     "the music stays silent")
+            self._notify()
+            return
+        with self._lock:
+            if self._session != session:
+                try:
+                    backend.close()
+                except Exception:
+                    pass
+                return
+            self._backend = backend
+            self.playing = True
+        log.info("music playback via %s", getattr(backend, "name", "player"))
+        try:
+            if mode == music_lib.MUSIC_MODE_IVORY:
+                self._run_ivory(session, stop_event, backend)
+            elif mode in music_lib.MUSIC_GENRES:
+                self._run_playlist(session, mode, stop_event, backend)
+        finally:
+            try:
+                backend.close()
+            except Exception:
+                pass
+            with self._lock:
+                if self._session == session:
+                    self._backend = None
+                    self.playing = False
+                    self._track_abort = None
+            self._notify()
+
+    def _run_ivory(self, session: int, stop_event: threading.Event,
+                   backend) -> None:
         try:
             if not os.path.exists(self.path):
                 log.info("rendering the soundtrack %r (first run)…", MUSIC_TITLE)
@@ -877,47 +1172,59 @@ class Music:
         except Exception as exc:                      # never break the game
             log.warning("could not render the soundtrack: %s", exc)
             return
-        while not self._stop.is_set():
-            argv = self.sound._player_argv
-            if argv is None:
-                log.info("no audio player found: soundtrack stays silent")
+        while not stop_event.is_set():
+            with self._lock:
+                if (self._session != session
+                        or self.mode != music_lib.MUSIC_MODE_IVORY):
+                    return
+                self._track_abort = threading.Event()
+                abort = self._track_abort
+            status = backend.play(self.path, stop_event, abort)
+            if stop_event.is_set():
                 return
-            started = time.monotonic()
-            try:
-                self._proc = subprocess.Popen(
-                    argv + [self.path],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    close_fds=True)
-                self.playing = True
-                log.debug("soundtrack looping via %s", self.sound._player_name)
-                self._proc.wait()
-            except Exception as exc:
-                log.warning("could not start the soundtrack: %s", exc)
+            if status == "error":
+                log.warning("could not play the synthesised soundtrack")
                 return
-            finally:
-                self.playing = False
-            if time.monotonic() - started < MUSIC_MIN_RESTART:
-                log.warning("soundtrack player exited immediately; giving up")
-                return
-            if self._stop.is_set():
-                return
+            with self._lock:
+                if (self._session != session
+                        or self.mode != music_lib.MUSIC_MODE_IVORY):
+                    return
 
-    # -- preference ----------------------------------------------------------
-    def set_enabled(self, on: bool) -> bool:
-        self.enabled = bool(on)
-        _save_setting(self.state_dir, "music", self.enabled)
-        if self.enabled:
-            self.start()
-        else:
-            self.stop()
-        return self.enabled
-
-    def toggle(self) -> bool:
-        return self.set_enabled(not self.enabled)
-
-    @classmethod
-    def stored_preference(cls, state_dir: str | None = None) -> bool:
-        return bool(_load_settings(state_dir).get("music", True))
+    def _run_playlist(self, session: int, mode: str,
+                      stop_event: threading.Event, backend) -> None:
+        while not stop_event.is_set():
+            with self._lock:
+                if self._session != session or self.mode != mode:
+                    return
+                playlist = self._playlist(mode)
+                if playlist is None:
+                    log.info("no %s recordings found in the shared music library",
+                             mode)
+                    return
+                track = playlist.current()
+                if track is None:
+                    return
+                self._current = track
+                self._track_abort = threading.Event()
+                abort = self._track_abort
+            status = backend.play(track.path, stop_event, abort)
+            advanced = False
+            with self._lock:
+                if self._session != session or stop_event.is_set():
+                    return
+                if self.mode != mode:
+                    return
+                still_current = playlist.current() is track
+                if status == "ended":
+                    if still_current:
+                        self._current = playlist.advance()
+                        advanced = True
+                elif status == "error":
+                    log.warning("could not play %s; stopping the music",
+                                track.name)
+                    return
+            if advanced:
+                self._notify()
 
 
 def _default_state_dir() -> str:

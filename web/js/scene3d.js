@@ -4,26 +4,12 @@
 import * as THREE from "three";
 import { GLTFLoader } from "./vendor/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "./vendor/environments/RoomEnvironment.js";
-import {
-  buildHoliday, starMesh, xmasBoardTexture, xmasFrameTexture, xmasTableTexture,
-} from "./christmas3d.js";
 
 const SQ = 1.0;                    // board square size in world units
 const BOARD = SQ * 8;
 const PIECE_ASSETS = "assets/pieces.glb";
 const PIECE_SCALE = 1.45;          // Blender profiles -> real-set proportions
 const KINDS = ["P", "N", "B", "R", "Q", "K"];
-
-// Camera framing per theme.  The Christmas scene needs a little more room so
-// the snowy forest, presents and fairy lights are visible around the board.
-const THEME_VIEW = {
-  classic: { radius: 12.2, phi: 0.88 },
-  christmas: { radius: 15.2, phi: 0.86 },
-};
-const THEME_SCENE = {
-  classic: { bg: "#0B0908", fogNear: 22, fogFar: 46 },
-  christmas: { bg: "#031120", fogNear: 28, fogFar: 70 },
-};
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -174,15 +160,8 @@ class OrbitRig {
     this.target = new THREE.Vector3(0, 0.32, 0);
     this.theta = 0; this.phi = 0.88; this.radius = 12.2;
     this.tTheta = 0; this.tPhi = 0.88; this.tRadius = 12.2;
-    this.defaultPhi = 0.88; this.defaultRadius = 12.2;
     this.minPhi = 0.30; this.maxPhi = 1.42;
     this.minRadius = 6.5; this.maxRadius = 24;
-  }
-  /** New framing for the active theme.  Optionally jump there immediately. */
-  setDefaults(radius, phi, jump = false) {
-    this.defaultRadius = radius; this.defaultPhi = phi;
-    this.tRadius = radius; this.tPhi = phi;
-    if (jump) { this.radius = radius; this.phi = phi; }
   }
   orbit(dx, dy) {
     this.tTheta -= dx * 0.0052;
@@ -198,7 +177,7 @@ class OrbitRig {
     const twoPi = Math.PI * 2;
     const cur = ((this.tTheta % twoPi) + twoPi) % twoPi;
     this.tTheta += (cur < Math.PI ? -cur : twoPi - cur);
-    this.tPhi = this.defaultPhi; this.tRadius = this.defaultRadius;
+    this.tPhi = 0.88; this.tRadius = 12.2;
   }
   update(camera, dt) {
     const k = 1 - Math.exp(-dt * 9);
@@ -225,12 +204,10 @@ export class Chess3D {
    *   onDrop(sq|null)     — drag ended over a square (or off-board)
    *   onHover(sq|null)    — pointer hovering a square (desktop)
    */
-  constructor(canvas, hooks = {}, options = {}) {
+  constructor(canvas, hooks = {}) {
     this.canvas = canvas;
     this.hooks = hooks;
-    this.theme = options.theme === "classic" ? "classic" : "christmas";
     this.rig = new OrbitRig();
-    this._textureCache = {};
     this.pieces = new Map();          // sq -> { mesh, letter, color }
     this.pool = new Map();            // "Qw" -> [mesh]
     this.tweens = [];
@@ -252,10 +229,9 @@ export class Chess3D {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
 
-    const sceneCfg = THEME_SCENE[this.theme];
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(sceneCfg.bg);
-    this.scene.fog = new THREE.Fog(sceneCfg.bg, sceneCfg.fogNear, sceneCfg.fogFar);
+    this.scene.background = new THREE.Color("#0B0908");
+    this.scene.fog = new THREE.Fog("#0B0908", 22, 46);
 
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 120);
 
@@ -267,9 +243,7 @@ export class Chess3D {
     this._buildBoard();
     this._buildMarkers();
     this._buildMaterials();
-    this._buildHoliday();
     this._bindInput();
-    this.setTheme(this.theme, { initial: true });
 
     this._loadPieces();
     this.resize();
@@ -278,97 +252,6 @@ export class Chess3D {
   }
 
   // ---- construction -------------------------------------------------------
-  /** Per-theme board textures, generated lazily and swapped on theme changes. */
-  _getTextures(theme) {
-    if (!this._textureCache[theme]) {
-      const xmas = theme === "christmas";
-      this._textureCache[theme] = {
-        board: xmas ? xmasBoardTexture() : boardTexture(),
-        frame: xmas ? xmasFrameTexture() : frameTexture(),
-        table: xmas ? xmasTableTexture() : tableTexture(),
-      };
-    }
-    return this._textureCache[theme];
-  }
-
-  _buildHoliday() {
-    this.holiday = buildHoliday();
-    this.scene.add(this.holiday.group);
-  }
-
-  /**
-   * Switch between the original studio scene and the Christmas Edition.
-   * Textures, lights, backdrop, camera framing, marker colours and every
-   * piece's festive accessories are updated together.
-   */
-  setTheme(theme, { initial = false } = {}) {
-    const next = theme === "classic" ? "classic" : "christmas";
-    this.theme = next;
-    const xmas = next === "christmas";
-    const tex = this._getTextures(next);
-
-    if (this.surface) {
-      this.surface.material.map = tex.board;
-      this.surface.material.needsUpdate = true;
-    }
-    if (this.frameMesh) {
-      this.frameMesh.material.map = tex.frame;
-      this.frameMesh.material.needsUpdate = true;
-    }
-    if (this.table) {
-      this.table.material.map = tex.table;
-      this.table.material.color.set(xmas ? 0x98B3CA : 0xffffff);
-      this.table.material.needsUpdate = true;
-    }
-
-    const cfg = THEME_SCENE[next];
-    this.renderer.toneMappingExposure = xmas ? 0.92 : 1.06;
-    this.scene.background.set(cfg.bg);
-    this.scene.fog.color.set(cfg.bg);
-    this.scene.fog.near = cfg.fogNear;
-    this.scene.fog.far = cfg.fogFar;
-
-    this._applyLights(xmas);
-    if (this.holiday) this.holiday.group.visible = xmas;
-    this.rig.setDefaults(THEME_VIEW[next].radius, THEME_VIEW[next].phi, initial);
-
-    if (this.matIvory) this.matIvory.color.set(xmas ? 0xEFE5D2 : 0xEFE0BE);
-    if (this.matObsidian) this.matObsidian.color.set(xmas ? 0x1C2521 : 0x201611);
-
-    if (this.dotMat) {
-      this.dotMat.color.set(xmas ? 0x9BE7C0 : 0x9fc46a);
-      this.ringMat.color.set(xmas ? 0xFFD166 : 0xEBCF82);
-      this.lastMarks.forEach((m) => m.material.color.set(xmas ? 0xFFE39A : 0xEBCF82));
-    }
-    this._syncHolidayPieces();
-  }
-
-  _applyLights(xmas) {
-    this.keyLight.color.set(xmas ? 0xfff1dc : 0xfff2dd);
-    this.keyLight.intensity = xmas ? 1.95 : 2.6;
-    this.fillLight.color.set(xmas ? 0x93b9ff : 0xbfd4ff);
-    this.fillLight.intensity = xmas ? 0.55 : 0.55;
-    this.rimLight.color.set(xmas ? 0xffc27a : 0xffd9a0);
-    this.rimLight.intensity = xmas ? 0.85 : 0.95;
-    this.hemiLight.color.set(xmas ? 0x9bb7d8 : 0x8a7a66);
-    this.hemiLight.groundColor.set(xmas ? 0x1d2c38 : 0x120d0a);
-    this.hemiLight.intensity = xmas ? 0.42 : 0.5;
-  }
-
-  _syncHolidayPieces() {
-    const show = this.theme === "christmas";
-    for (const [, entry] of this.pieces) {
-      const h = entry.mesh.userData.holiday;
-      if (h) h.visible = show;
-    }
-    for (const list of this.pool.values()) {
-      for (const mesh of list) {
-        const h = mesh.userData.holiday;
-        if (h) h.visible = show;
-      }
-    }
-  }
-
   _buildLights() {
     const key = new THREE.DirectionalLight(0xfff2dd, 2.6);
     key.position.set(7, 11, 6);
@@ -380,30 +263,24 @@ export class Chess3D {
     key.shadow.bias = -0.0004;
     key.shadow.radius = 5;
     this.scene.add(key);
-    this.keyLight = key;
 
     const fill = new THREE.DirectionalLight(0xbfd4ff, 0.55);
     fill.position.set(-6, 5, -5);
     this.scene.add(fill);
-    this.fillLight = fill;
 
     const rim = new THREE.DirectionalLight(0xffd9a0, 0.95);
     rim.position.set(0, 5, -9);
     this.scene.add(rim);
-    this.rimLight = rim;
 
-    const hemi = new THREE.HemisphereLight(0x8a7a66, 0x120d0a, 0.5);
-    this.scene.add(hemi);
-    this.hemiLight = hemi;
+    this.scene.add(new THREE.HemisphereLight(0x8a7a66, 0x120d0a, 0.5));
   }
 
   _buildBoard() {
-    const tex = this._getTextures(this.theme);
     // playing surface
     const surf = new THREE.Mesh(
       new THREE.PlaneGeometry(BOARD, BOARD),
       new THREE.MeshStandardMaterial({
-        map: tex.board, roughness: 0.55, metalness: 0.0,
+        map: boardTexture(), roughness: 0.55, metalness: 0.0,
         envMapIntensity: 0.35,
       }),
     );
@@ -443,7 +320,7 @@ export class Chess3D {
         bevelSize: 0.07, bevelSegments: 3, curveSegments: 12,
       }),
       new THREE.MeshPhysicalMaterial({
-        map: tex.frame, roughness: 0.42, metalness: 0.05,
+        map: frameTexture(), roughness: 0.42, metalness: 0.05,
         clearcoat: 0.5, clearcoatRoughness: 0.3, envMapIntensity: 0.6,
       }),
     );
@@ -452,20 +329,18 @@ export class Chess3D {
     frame.castShadow = true;
     frame.receiveShadow = true;
     this.scene.add(frame);
-    this.frameMesh = frame;
 
-    // table / snowfield
+    // table
     const table = new THREE.Mesh(
       new THREE.PlaneGeometry(60, 60),
       new THREE.MeshStandardMaterial({
-        map: tex.table, roughness: 0.92, metalness: 0,
+        map: tableTexture(), roughness: 0.92, metalness: 0,
       }),
     );
     table.rotation.x = -Math.PI / 2;
     table.position.y = -0.30;
     table.receiveShadow = true;
     this.scene.add(table);
-    this.table = table;
   }
 
   _buildMarkers() {
@@ -529,27 +404,6 @@ export class Chess3D {
       color: 0x201611, roughness: 0.24, metalness: 0,
       clearcoat: 0.9, clearcoatRoughness: 0.24, envMapIntensity: 0.65,
     });
-    // Holiday costume materials (shared by every piece).
-    const std = (o) => new THREE.MeshStandardMaterial(o);
-    this.decoMats = {
-      red: std({ color: 0xC92F35, roughness: 0.55 }),
-      fur: std({ color: 0xFFFCF4, roughness: 0.9 }),
-      green: std({ color: 0x237A4E, roughness: 0.65 }),
-      gold: std({ color: 0xFFD36E, metalness: 0.45, roughness: 0.25,
-        emissive: 0x8A5D10, emissiveIntensity: 0.45 }),
-      goldRibbon: std({ color: 0xE6B547, metalness: 0.4, roughness: 0.32 }),
-      goldGlow: std({ color: 0xFFE08A, metalness: 0.35, roughness: 0.25,
-        emissive: 0x996C16, emissiveIntensity: 0.8 }),
-      coal: std({ color: 0x17171C, roughness: 0.8 }),
-      carrot: std({ color: 0xEC7E1B, roughness: 0.62 }),
-      twig: std({ color: 0x6C4627, roughness: 0.95 }),
-      berry: std({ color: 0xDF3440, roughness: 0.5 }),
-      blue: std({ color: 0x4DA4E4, roughness: 0.4, emissive: 0x0B2B45,
-        emissiveIntensity: 0.35 }),
-      antler: std({ color: 0x8B5B34, roughness: 0.9 }),
-      noseGlow: std({ color: 0xF0363A, roughness: 0.4, emissive: 0xB01018,
-        emissiveIntensity: 0.9 }),
-    };
   }
 
   _loadPieces() {
@@ -565,7 +419,6 @@ export class Chess3D {
               // king ~1.4 squares tall, so grow the geometry to match.
               if (!this.geo[k]) {
                 o.geometry.scale(PIECE_SCALE, PIECE_SCALE, PIECE_SCALE);
-                o.geometry.computeBoundingBox();
                 o.geometry.computeBoundingSphere();
               }
               this.geo[k] = o.geometry;
@@ -578,153 +431,6 @@ export class Chess3D {
     }, undefined, (err) => console.error("piece load failed", err));
   }
 
-  // ---- Christmas piece costumes --------------------------------------------
-  /** Add a hidden festive costume to a piece mesh (built once per pooled mesh). */
-  _addHoliday(mesh, letter, color) {
-    const group = new THREE.Group();
-    group.name = "holiday";
-    mesh.add(group);
-    mesh.userData.holiday = group;
-    group.visible = this.theme === "christmas";
-
-    const mats = this.decoMats;
-    if (!mats) return;
-    const dark = color === "b";
-    const buttonMat = dark ? mats.gold : mats.coal;
-    const red = mats.red, fur = mats.fur, green = mats.green, gold = mats.gold;
-
-    const add = (m, cast = true) => { m.castShadow = cast; group.add(m); return m; };
-    const sphere = (x, y, z, r, mat, sx = 1, sy = 1, sz = 1) => {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 9), mat);
-      m.position.set(x, y, z);
-      m.scale.set(r * sx, r * sy, r * sz);
-      return add(m);
-    };
-    const cone = (x, y, z, r, h, mat, rz = 0, rx = 0) => {
-      const m = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 16, 1), mat);
-      m.position.set(x, y, z);
-      m.scale.set(r, h, r);
-      m.rotation.set(rx, 0, rz);
-      return add(m);
-    };
-    const torus = (x, y, z, radius, tube, mat, rx = Math.PI / 2) => {
-      const m = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 8, 28), mat);
-      m.position.set(x, y, z);
-      m.rotation.x = rx;
-      return add(m);
-    };
-    const rod = (a, b, radius, mat) => {
-      const dir = new THREE.Vector3().subVectors(b, a);
-      const len = dir.length();
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 7), mat);
-      m.position.copy(a).add(b).multiplyScalar(0.5);
-      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-      return add(m);
-    };
-    const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
-
-    if (letter === "P") {
-      // snowman pawn: coal eyes both ways, carrot nose, scarf, twigs, Santa hat
-      for (const side of [1, -1]) {
-        for (const ex of [-0.064, 0.064]) sphere(ex, 0.515, side * 0.135, 0.029, buttonMat);
-        cone(0, 0.49, side * 0.225, 0.042, 0.17, mats.carrot, 0, side * Math.PI / 2);
-        for (const [by, bz] of [[0.16, 0.15], [0.25, 0.125], [0.34, 0.11]])
-          sphere(0, by, side * bz, 0.028, buttonMat);
-        for (const mx of [-0.05, 0, 0.05]) sphere(mx, 0.455, side * 0.142, 0.014, buttonMat);
-      }
-      torus(0, 0.305, 0, 0.115, 0.035, red);
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.22, 0.03), red);
-      tail.position.set(0.095, 0.205, 0.125); tail.rotation.z = 0.10;
-      add(tail);
-      rod(v3(-0.15, 0.35, 0), v3(-0.34, 0.44, 0.02), 0.017, mats.twig);
-      rod(v3(-0.26, 0.40, 0.01), v3(-0.33, 0.52, 0.03), 0.013, mats.twig);
-      rod(v3(0.15, 0.35, 0), v3(0.34, 0.43, 0.02), 0.017, mats.twig);
-      rod(v3(0.26, 0.395, 0.01), v3(0.32, 0.51, 0.03), 0.013, mats.twig);
-      const hat = new THREE.Group();
-      hat.position.set(0, 0.705, 0);
-      hat.rotation.z = -0.16;
-      const hc = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 18, 1), red);
-      hc.scale.set(0.158, 0.265, 0.158); hc.position.y = 0.1325; hc.castShadow = true; hat.add(hc);
-      const hb = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.036, 8, 28), fur);
-      hb.rotation.x = Math.PI / 2; hb.position.y = 0.015; hb.castShadow = true; hat.add(hb);
-      const hp = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 9), fur);
-      hp.position.y = 0.282; hp.castShadow = true; hat.add(hp);
-      group.add(hat);
-    } else if (letter === "R") {
-      // present-wrapped rook with ribbon bands and a bow
-      torus(0, 0.30, 0, 0.145, 0.040, red);
-      torus(0, 0.56, 0, 0.155, 0.040, red);
-      torus(0, 0.80, 0, 0.245, 0.045, red);
-      for (const side of [1, -1]) {
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.72, 0.028), red);
-        strip.position.set(0, 0.57, side * 0.20);
-        strip.castShadow = true;
-        group.add(strip);
-      }
-      for (const sgn of [-1, 1]) {
-        const loop = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 9), red);
-        loop.position.set(sgn * 0.145, 1.095, 0);
-        loop.scale.set(0.17, 0.075, 0.10); loop.rotation.z = sgn * 0.25;
-        loop.castShadow = true; group.add(loop);
-      }
-      sphere(0, 1.095, 0, 0.062, gold);
-      sphere(0, 1.11, 0.055, 0.032, gold);
-    } else if (letter === "N") {
-      // reindeer knight: branched antlers and a bright red nose
-      for (const side of [1, -1]) {
-        rod(v3(0.09, 0.92, side * 0.07), v3(0.03, 1.28, side * 0.20), 0.024, mats.antler);
-        rod(v3(0.07, 1.06, side * 0.11), v3(-0.055, 1.17, side * 0.26), 0.020, mats.antler);
-        rod(v3(0.05, 1.16, side * 0.15), v3(0.125, 1.30, side * 0.27), 0.018, mats.antler);
-      }
-      sphere(0.335, 0.63, 0, 0.052, mats.noseGlow);
-      torus(0, 0.355, 0, 0.19, 0.034, red, Math.PI / 2);
-    } else if (letter === "B") {
-      // Christmas-tree bishop: tinsel rings, baubles and a gold star
-      torus(0, 0.80, 0, 0.188, 0.022, green);
-      torus(0, 0.91, 0, 0.154, 0.022, mats.goldRibbon);
-      torus(0, 0.99, 0, 0.102, 0.020, green);
-      const orn = [mats.berry, mats.gold, mats.blue, mats.berry, mats.gold, mats.blue];
-      const rings = [[0.80, 0.20, 5, 0.25], [0.91, 0.165, 4, 0.9], [0.99, 0.112, 3, 0.4]];
-      for (const [yy, rr, count, offset] of rings) {
-        for (let i = 0; i < count; i++) {
-          const a = offset + i * Math.PI * 2 / count;
-          sphere(Math.cos(a) * rr, yy, Math.sin(a) * rr, i === 0 ? 0.042 : 0.034, orn[i % orn.length]);
-        }
-      }
-      const st = starMesh(0.115, 0.047, 0.026, gold);
-      st.position.y = 1.18;
-      add(st);
-    } else if (letter === "Q") {
-      // angel queen: a golden halo and a berry-red ribbon at the waist
-      torus(0, 1.31, 0, 0.25, 0.024, mats.goldGlow);
-      torus(0, 0.59, 0, 0.135, 0.030, red);
-      for (const sx of [-0.12, 0, 0.12]) sphere(sx, 1.02, 0.18, 0.032, mats.berry);
-      sphere(0, 1.31, -0.245, 0.028, mats.goldGlow);
-      sphere(0, 1.31, 0.245, 0.028, mats.goldGlow);
-    } else if (letter === "K") {
-      // Santa king: fur-trimmed red hat, pom-pom and a fluffy beard
-      torus(0, 1.13, 0, 0.20, 0.048, fur);
-      const hat = new THREE.Group();
-      hat.position.set(0, 1.13, 0);
-      hat.rotation.z = -0.17;
-      const hc = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 20, 1), red);
-      hc.scale.set(0.20, 0.46, 0.20); hc.position.y = 0.23; hc.castShadow = true; hat.add(hc);
-      const hp = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 9), fur);
-      hp.position.y = 0.475; hp.castShadow = true; hat.add(hp);
-      group.add(hat);
-      // fluffy beard on both sides, so the king reads as Santa from any view
-      for (const side of [1, -1]) {
-        const beard = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), fur);
-        beard.position.set(0, 0.93, side * 0.135);
-        beard.scale.set(0.175, 0.19, 0.055);
-        beard.castShadow = true;
-        group.add(beard);
-      }
-      torus(0, 0.60, 0, 0.215, 0.030, red);
-      sphere(0, 0.60, 0.22, 0.045, gold);
-    }
-  }
-
   // ---- pieces ---------------------------------------------------------------
   _makeMesh(letter, color, sq) {
     const key = letter + color;
@@ -733,7 +439,6 @@ export class Chess3D {
       mesh = new THREE.Mesh(this.geo[letter], this.material(color));
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      this._addHoliday(mesh, letter, color);
     }
     mesh.visible = true;
     mesh.scale.setScalar(1);
@@ -1182,9 +887,6 @@ export class Chess3D {
     if (this.checkMark.visible) {
       const phase = (this.clock.elapsedTime % 2.4) / 2.4;
       this.setCheckPulse(0.5 - 0.5 * Math.cos(2 * Math.PI * phase));
-    }
-    if (this.holiday && this.holiday.group.visible) {
-      this.holiday.update(dt, this.clock.elapsedTime);
     }
     this.renderer.render(this.scene, this.camera);
     requestAnimationFrame(this._loop);

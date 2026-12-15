@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>Chess — Christmas Edition</title>
+<title>Chess — Obsidian &amp; Ivory</title>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 { "imports": { "three": "./js/vendor/three.module.js" } }
 </script>
 </head>
-<body class="xmas">
+<body>
 <div id="app">
   <main id="stage">
     <canvas id="board" aria-label="3D chess board"></canvas>
@@ -31,7 +31,7 @@
 
   <aside id="panel">
     <header id="panelHead">
-      <h1>Chess <span id="brandSub">Christmas Edition</span></h1>
+      <h1>Chess <span>Obsidian &amp; Ivory</span></h1>
       <p id="subtitle">Move 1</p>
     </header>
 
@@ -66,11 +66,14 @@
       </div>
       <div class="chipRow">
         <button id="chipSound" class="chip" type="button" aria-pressed="false">Sound</button>
-        <button id="chipMusic" class="chip" type="button" aria-pressed="false" title="Happy jazz soundtrack">Music</button>
+        <button id="chipMusic" class="chip" type="button" aria-pressed="false" title="Turn music on or off">Music</button>
         <button id="chipHaptics" class="chip" type="button" aria-pressed="false">Haptics</button>
-        <button id="chipTheme" class="chip chipTheme" type="button" aria-pressed="true"
-                title="Switch between the Christmas Edition and the Classic set">Christmas</button>
       </div>
+      <button id="nowPlaying" class="nowPlaying" type="button" title="Music settings">
+        <span class="nowPlayingLabel">Now playing</span>
+        <span id="nowPlayingTitle" class="nowPlayingTitle">Ivory Avenue</span>
+        <span id="nowPlayingByline" class="nowPlayingByline">Synthesised in the app</span>
+      </button>
       <p id="hint" class="hint" aria-live="polite"></p>
     </section>
 
@@ -78,6 +81,29 @@
       Drag a piece to move &middot; drag the background to orbit &middot; scroll to zoom
     </footer>
   </aside>
+</div>
+<div id="musicModal" class="modal hidden" role="dialog" aria-modal="true"
+     aria-labelledby="musicModalTitle">
+  <div id="musicCard" class="musicCard">
+    <div class="overlayTitle" id="musicModalTitle">Music</div>
+    <div id="musicNowTitle" class="musicNowTitle">Ivory Avenue</div>
+    <div id="musicNowByline" class="musicNowByline">Synthesised in the app</div>
+    <div id="musicModes" class="musicModes" role="radiogroup" aria-label="Music choice"></div>
+    <div class="musicActions">
+      <button id="musicNext" class="musicBtn" type="button">Next</button>
+      <a id="musicCredits" class="musicLink" href="assets/music/CREDITS.txt"
+         target="_blank" rel="noopener">Music credits</a>
+    </div>
+    <label class="musicVolume" for="musicVolume">
+      <span>Volume</span>
+      <input id="musicVolume" type="range" min="0" max="100" step="1" value="100">
+      <span id="musicVolumeValue">100%</span>
+    </label>
+    <div class="musicFoot">
+      <span id="musicStatus" class="musicStatus" aria-live="polite"></span>
+      <button id="musicClose" class="musicBtn" type="button">Done</button>
+    </div>
+  </div>
 </div>
 <script type="module" src="js/app.js"></script>
 </body>

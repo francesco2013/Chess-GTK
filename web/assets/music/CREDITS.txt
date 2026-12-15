@@ -1,0 +1,79 @@
+Music credits - Chess
+=====================
+
+Ten recordings from a personal library of free music, copied unchanged.
+All are Ogg Vorbis files. Licences are as recorded by the library's source list.
+
+JAZZ
+----
+File:      jazz/when-the-saints-go-marching-in.ogg
+Title:     When the Saints Go Marching In (traditional), from "Facets!" (1992)
+Composer:  Traditional
+Performer: Gateway Brass, US Air Force Band of the West
+Licence:   Public domain (US federal government work)
+Source:    https://commons.wikimedia.org/wiki/File:When_the_Saints_Go_Marching_In_-_Gateway_Brass_-_United_States_Air_Force_Band_of_the_West.mp3
+
+File:      jazz/tiger-rag.ogg
+Title:     Tiger Rag (arr. Swetz), from "Dixie Parade" (2002)
+Composer:  Nick LaRocca
+Performer: Dixie Players, US Air Force Heritage of America Band
+Licence:   Public domain (US federal government work)
+Source:    https://commons.wikimedia.org/wiki/File:Tiger_Rag_-_Dixie_Players_-_United_States_Air_Force_Heritage_of_America_Band.mp3
+
+File:      jazz/maple-leaf-rag.ogg
+Title:     Maple Leaf Rag, track 3 of "Air Force Strolling Strings 40th Anniversary" (1994)
+Composer:  Scott Joplin
+Performer: Strolling Strings, US Air Force Band
+Licence:   Public domain (US federal government work; music.af.mil Public Domain Music)
+Source:    https://commons.wikimedia.org/wiki/File:Maple_Leaf_Rag_-_Strolling_Strings_-_United_States_Air_Force_Band.mp3
+
+File:      jazz/stardust.ogg
+Title:     Stardust (2013)
+Composer:  Hoagy Carmichael
+Performer: U.S. Army Blues (US Army Band jazz ensemble)
+Licence:   CC0 / public domain (US federal government work)
+Source:    https://commons.wikimedia.org/wiki/File:US_Army_Blues_-_05_-_Stardust.ogg
+
+File:      jazz/sweet-georgia-brown.ogg
+Title:     Sweet Georgia Brown (recorded 3 Apr 2017, Bass Performance Hall, Fort Worth)
+Composer:  Ben Bernie, Maceo Pinkard and Kenneth Casey
+Performer: Dixieland Band of the US Army Field Band's Jazz Ambassadors
+Licence:   Public domain (US federal government work)
+Source:    https://commons.wikimedia.org/wiki/File:US_Army_Jazz_Ambassadors_Sweet_Georgia_Brown.opus
+
+CLASSICAL
+---------
+File:      classical/fur-elise.ogg
+Title:     Fur Elise (Bagatelle No. 25 in A minor, WoO 59)
+Composer:  Ludwig van Beethoven
+Performer: not listed in the source
+Licence:   Public domain
+Source:    https://commons.wikimedia.org/wiki/File:FurElise.ogg
+
+File:      classical/pachelbel-canon-in-d.ogg
+Title:     Canon in D (arr. Frank Hudson), track 22 of "The Strolling Strings 50th Anniversary" (2004)
+Composer:  Johann Pachelbel
+Performer: Strolling Strings, United States Air Force Band
+Licence:   Public domain (US federal government work)
+Source:    https://commons.wikimedia.org/wiki/File:Canon_(2004)_-_Strolling_Strings_-_United_States_Air_Force_Band.mp3
+
+File:      classical/eine-kleine-nachtmusik-allegro.ogg
+Title:     Eine kleine Nachtmusik, Serenade No. 13 in G major, K. 525 - I. Allegro
+Composer:  Wolfgang Amadeus Mozart
+Performer: not listed in the source
+Licence:   Public domain
+Source:    https://commons.wikimedia.org/wiki/File:Mozart_K525_Serenade_in_G_Major_1_-_Allegro.ogg
+
+File:      classical/vivaldi-spring-allegro.ogg
+Title:     The Four Seasons, Violin Concerto in E major, Op. 8 No. 1, RV 269 "Spring" - I. Allegro
+Composer:  Antonio Vivaldi
+Performer: The Modena Chamber Orchestra
+Licence:   Public domain (released into the public domain by the rights holder, PDM)
+Source:    https://commons.wikimedia.org/wiki/File:The_Modena_Chamber_Orchestra_-_Vivaldi%27s_Spring,_RV_269_-_I._Allegro.ogg
+
+File:      classical/beethoven-symphony-5-allegro-con-brio.ogg
+Title:     Symphony No. 5 in C minor, Op. 67 - I. Allegro con brio
+Composer:  Ludwig van Beethoven
+Performer: not listed in the source
+Licence:   Public domain
+Source:    https://commons.wikimedia.org/wiki/File:Ludwig_van_Beethoven_-_symphony_no._5_in_c_minor,_op._67_-_i._allegro_con_brio.ogg

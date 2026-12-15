@@ -99,7 +99,6 @@ _STUB_PATCH.start()
 from chess_app.app import ChessWindow, build_parser        # noqa: E402
 from chess_app.chesslib import sq_index                     # noqa: E402
 from chess_app.ui import layout                             # noqa: E402
-from chess_app.themes import THEME                          # noqa: E402
 
 fails = []
 
@@ -130,12 +129,18 @@ win.sound = Sound(enabled=True, state_dir=tempfile.mkdtemp(prefix="chess-sound-s
 
 
 class _FakeMusic:
-    """Records soundtrack toggles; nothing is rendered or played in tests."""
+    """Records music actions; nothing is rendered or played in tests."""
 
     def __init__(self, sound):
         self.sound = sound
         self.enabled = True
+        self.mode = "ivory"
+        self.volume = 100
         self.starts = self.stops = 0
+        self.nexts = 0
+        self.mode_calls = []
+        self.volume_calls = []
+        self.on_change = None
 
     def start(self):
         self.starts += 1
@@ -145,12 +150,43 @@ class _FakeMusic:
         self.stops += 1
 
     def toggle(self):
-        self.enabled = not self.enabled
+        if self.mode == "off":
+            self.mode = "ivory"
+        else:
+            self.mode = "off"
+        self.enabled = self.mode != "off"
         return self.enabled
+
+    def set_mode(self, mode):
+        self.mode_calls.append(mode)
+        self.mode = mode
+        self.enabled = mode != "off"
+        return self.mode
+
+    def set_volume(self, value):
+        self.volume = max(0, min(100, int(value)))
+        self.volume_calls.append(self.volume)
+        return self.volume
+
+    def next_track(self):
+        self.nexts += 1
+        return self.mode in ("jazz", "classical")
+
+    def now_playing(self):
+        if self.mode == "off":
+            return "Music off", ""
+        if self.mode in ("jazz", "classical"):
+            return "Test Track", "Composer · Performer"
+        return "Ivory Avenue", "Synthesised in the app"
+
+    def has_next(self):
+        return self.mode in ("jazz", "classical")
 
 
 win.music = _FakeMusic(win.sound)
 win.game.view.music_on = win.music.enabled
+win._press_x = 0.0
+win._sync_music_state(redraw=False)
 win._closing = False
 win._frames = type("T", (), {"should_log": lambda self, force=False: False})()
 win._draw_count = 0
@@ -160,11 +196,9 @@ win.area = REPO.Gtk.DrawingArea()
 
 # the real layout function, so hit-testing uses production geometry
 win.layout = layout(1240, 860)
-
-# --- command line: Christmas is the default, Classic is opt-in -------------- #
-_parser = build_parser()
-check("CLI defaults to the Christmas theme", _parser.parse_args([]).theme == "christmas")
-check("CLI offers --theme classic", _parser.parse_args(["--theme", "classic"]).theme == "classic")
+check("no theme switcher remains in the sidebar", "theme_chip" not in win.layout)
+check("no theme option remains on the CLI",
+      "--theme" not in build_parser().format_help())
 
 # --- board clicks ---------------------------------------------------------- #
 win._on_square(sq_index("e2"))
@@ -361,37 +395,61 @@ check("sound and music chips do not overlap",
       mchip[0] + mchip[2] <= chip[0] or chip[0] + chip[2] <= mchip[0]
       or mchip[1] + mchip[3] <= chip[1] or chip[1] + chip[3] <= mchip[1])
 
-# ---- Christmas Edition / Classic theme toggle ------------------------------
-from chess_app.themes import current_theme, set_theme  # noqa: E402
-
-win.game.view.promotion = None
-tchip = win.layout["theme_chip"]
-check("theme chip has a hit rect", len(tchip) == 4 and tchip[2] == 22)
-check("theme chip is hit-tested",
-      win._hit_button(tchip[0] + tchip[2] / 2, tchip[1] + tchip[3] / 2) == "theme")
-check("theme chip does not overlap the sound chip",
-      not (tchip[0] < chip[0] + chip[2] and chip[0] < tchip[0] + tchip[2] and
-           tchip[1] < chip[1] + chip[3] and chip[1] < tchip[1] + tchip[3]))
-check("theme chip does not overlap the music chip",
-      not (tchip[0] < mchip[0] + mchip[2] and mchip[0] < tchip[0] + tchip[2] and
-           tchip[1] < mchip[1] + mchip[3] and mchip[1] < tchip[1] + tchip[3]))
-
-set_theme("christmas")
-win.game.view.promotion = None
-win._activate("theme")
-check("theme chip switches to Classic", current_theme() == "classic")
-check("classic theme drops the snow timer", win._snow_timer == 0,
-      str(getattr(win, "_snow_timer", "missing")))
-check("classic theme restores the original window title",
-      THEME["window_title"] == "Chess — Obsidian & Ivory", THEME["window_title"])
-win._activate("theme")
-check("theme chip switches back to Christmas", current_theme() == "christmas")
-check("Christmas theme starts the snow timer", bool(win._snow_timer))
-check("Christmas window title names the edition",
-      THEME["window_title"] == "Chess — Christmas Edition", THEME["window_title"])
-win._activate("theme")          # leave the suite on the original look for the next checks
-check("theme toggle round-trips to Classic", current_theme() == "classic")
-set_theme("christmas")
+# ---- music choice, now playing, next and volume ---------------------------
+nrect = win.layout["now_playing"]
+check("now-playing strip has a hit rect", len(nrect) == 4 and nrect[3] == 24)
+check("now-playing strip is hit-tested",
+      win._hit_button(nrect[0] + 20, nrect[1] + nrect[3] / 2) == "now_playing")
+win._activate("now_playing")
+check("opening now-playing shows the music panel",
+      win.game.view.music_panel is True)
+modal = win.layout["music_modal"]
+check("music panel offers four choices", len(modal["modes"]) == 4)
+jazz = next(rect for key, rect in modal["modes"] if key == "jazz")
+check("jazz choice has a hit area",
+      win._hit_button(jazz[0] + jazz[2] / 2, jazz[1] + jazz[3] / 2)
+      == "music_mode:jazz")
+win._activate("music_mode:jazz")
+check("choosing jazz switches the engine", win.music.mode == "jazz"
+      and win.music.mode_calls[-1] == "jazz")
+check("jazz choice is visible in the view",
+      win.game.view.music_mode == "jazz" and win.game.view.music_on is True)
+check("recorded track title and byline are shown",
+      win.game.view.music_title == "Test Track"
+      and win.game.view.music_byline == "Composer · Performer")
+check("Next is available for a genre", win.game.view.music_has_next is True)
+win._activate("music_next")
+check("Next advances the playlist", win.music.nexts == 1)
+before = win.music.volume
+win._activate("vol_down")
+check("volume down lowers the music volume", win.music.volume == before - 5,
+      f"{before} -> {win.music.volume}")
+win._activate("vol_up")
+check("volume up raises it again", win.music.volume == before)
+vx, vy, vw, vh = modal["volume_track"]
+win._press_x = vx + vw * 0.4
+win._activate("vol_track")
+check("clicking the volume bar picks that level",
+      abs(win.music.volume - 40) <= 1, str(win.music.volume))
+mx, my, mw, mh = modal["rect"]
+check("the music card itself swallows clicks",
+      win._hit_button(mx + 8, my + mh - 8) == "music_panel")
+check("outside the music card is not a hit", win._hit_button(5, 5) is None)
+win._on_press(None, 1, 5, 5)
+win._on_release(None, 1, 5, 5)
+check("clicking outside the music panel closes it",
+      win.game.view.music_panel is False)
+win._activate("now_playing")
+win._activate("music_mode:off")
+check("Off stops the music", win.music.mode == "off"
+      and win.game.view.music_on is False)
+win._activate("music_mode:ivory")
+check("Ivory Avenue is available as a choice", win.music.mode == "ivory"
+      and win.game.view.music_title == "Ivory Avenue")
+check("Next is disabled outside the recorded genres",
+      win.game.view.music_has_next is False)
+win._activate("music_close")
+check("Done closes the music panel", win.game.view.music_panel is False)
 
 # ---- empty move list names the side that is actually to move ---------------
 from chess_app.ui_sidebar import no_moves_note            # noqa: E402

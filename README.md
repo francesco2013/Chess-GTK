@@ -1,30 +1,18 @@
-# Chess — Christmas Edition
+# Chess — Obsidian & Ivory
 
 A hand-painted chess desktop app for Linux: **GTK4 + Cairo**, pure Python, no
 image assets, no web views. Every pixel of the board, the pieces and the
 interface is drawn programmatically, so it stays razor sharp at any scale.
 
-This build opens in the **Christmas Edition**: snowman pawns, present-wrapped
-rooks, reindeer knights, Christmas-tree bishops, haloed angel queens and a
-Santa king, on a frost-and-holly board with a wreath, warm fairy lights, falling
-snow and a snowy midnight background. The original obsidian-and-walnut set is
-still included as the **Classic** theme — see [Themes](#themes).
-
 ![Opening position](preview/start.png)
 
 ## Highlights
 
-- **Christmas Edition, on by default.** All six piece types in both colours get
-  hand-drawn festive costumes (the pawns become scarf-wearing snowmen), and the
-  board gets frosted light squares, holly-green dark squares, a fir wreath,
-  striped fairy lights and gently falling snow. The browser build adds a full 3D
-  winter scene: snowy pines, wrapped presents, a snowman, warm lights and
-  drifting snow.
-- **Sculpted pieces in two costumes.** Ivory and obsidian Staunton sets built
-  from bezier paths, shaded with a top-light gradient, a specular glint, a core
-  shadow and a contact shadow that widens and fades as a piece is lifted.
-- **Warm walnut board** (Classic) under one directional light, gold-hairline
-  frame, brass corner pins, bevel highlights and in-frame coordinates.
+- **Sculpted 3D pieces.** Ivory and obsidian Staunton sets built from bezier
+  paths, shaded with a top-light gradient, a specular glint, a core shadow and a
+  contact shadow that widens and fades as a piece is lifted.
+- **Warm walnut board** under one directional light, gold-hairline frame, brass
+  corner pins, bevel highlights and in-frame coordinates.
 - **Complete chess rules.** Legal move generation (castling, en passant,
   promotion, check/checkmate/stalemate), draw detection (50-move, threefold,
   insufficient material), SAN notation — verified against the standard *perft*
@@ -36,24 +24,10 @@ still included as the **Classic** theme — see [Themes](#themes).
   on castling), legal-move beads, capture rings, last-move wash, a breathing
   check halo, promotion picker, undo that never strands the engine, cursor
   feedback, and keyboard shortcuts.
-- **Happy jazz soundtrack.** Both builds loop **"Ivory Avenue"**, an original
-  32-bar AABA swing tune in C major: swung piano comping, a walking bass, ride
-  cymbal and hi-hat pedal, and a vibraphone lead. It is synthesised at runtime
-  (no audio files), loops forever, and has its own Music toggle — see
-  [Sound](#sound).
-
-## Themes
-
-| Theme | How to choose it |
-|---|---|
-| **Christmas** (default) | The tree-shaped chip in the sidebar, the **Christmas / Classic** chip in the web panel, or `T` |
-| **Classic** | The same chips or `T`; `--theme classic` at desktop launch; `?theme=classic` in the browser |
-
-The desktop always opens in Christmas; the web build remembers the last choice
-in `localStorage`, and `?theme=christmas` or `?theme=classic` overrides it for
-that visit. The artwork for the desktop theme lives in `chess_app/christmas.py`
-and its palette in `chess_app/themes.py`; the browser scene lives in
-`web/js/christmas3d.js`.
+- **Recorded jazz and classical, plus Ivory Avenue.** A Music chooser offers
+  Off, Jazz, Classical and the original synthesised Ivory Avenue, with shuffle,
+  Next, an independent remembered volume and visible track credits. Both builds
+  share one folder of ten Ogg recordings under `web/assets/music`.
 
 ## Performance
 
@@ -84,7 +58,7 @@ scale, so HiDPI stays crisp; all caches are bounded and cleared on close.
 **Option 1 — the .deb** (double-click, or one command):
 
 ```bash
-sudo apt install ./dist/chess-obsidian-ivory_1.6.0_all.deb
+sudo apt install ./dist/chess-obsidian-ivory_1.7.0_all.deb
 ```
 
 > Use **`apt`**, not `dpkg -i`: plain dpkg does not install dependencies and
@@ -109,6 +83,10 @@ launcher the `.deb` installs. The tree needs the GTK packages listed below.
 - Ubuntu 22.04+ / Debian 12+ (GTK 4.6+; tested on GTK 4.18)
 - Python 3.10+ with `python3-gi`, `python3-gi-cairo`, `gir1.2-gtk-4.0`
   (the .deb installs these for you)
+- GStreamer introspection and plugins for recorded jazz/classical:
+  `gir1.2-gstreamer-1.0`, `gstreamer1.0-plugins-base`,
+  `gstreamer1.0-plugins-good` (the .deb depends on these). `gst-play-1.0` or
+  `ffplay` can take over when the GStreamer bindings are absent.
 
 ### Troubleshooting
 
@@ -123,14 +101,8 @@ launcher the `.deb` installs. The tree needs the GTK packages listed below.
 
 ```
 chess-obsidian-ivory [--fen FEN] [--difficulty casual|club|master]
-                     [--mode ai|human] [--flip] [--theme christmas|classic]
-                     [--version]
+                     [--mode ai|human] [--flip] [--version]
 ```
-
-`--theme` chooses the default look for this launch: `christmas` (the default)
-or `classic`. The theme also switches live from the sidebar tree chip or the
-`T` key, so `--theme classic` is only needed when you want to start in the
-original set.
 
 `--fen` starts from any position, which is handy for reviewing endgames or
 reproducing a bug. Capture history is not reconstructed for a loaded position —
@@ -141,8 +113,6 @@ so the player rows stay empty and the material number describes the imbalance.
 
 The same game also runs in a browser, with the same rules engine, the same
 engine strengths, the same move list, eval bar, animation and promotion picker.
-It opens in the Christmas Edition too, with a full 3D winter scene around the
-board; the Classic theme restores the original studio scene.
 
 ```bash
 ./scripts/run_web.sh               # serves on http://127.0.0.1:8787 and opens a tab
@@ -174,7 +144,7 @@ diverged.
 |---|---|---|
 | Rules / engine | `chess_app/chesslib.py`, `ai.py` | `web/js/chess.js`, `ai.js` (port) |
 | Scene / artwork | `ui.py`, `art.py` (Cairo) | `web/js/scene3d.js` + `web/assets/pieces.glb` (Three.js) |
-| Audio | synthesised WAVs (cues + soundtrack) | `web/js/audio.js` (Web Audio, same cues and tune) |
+| Audio | synthesised cues and Ivory Avenue; GStreamer/ffplay for the shared recordings | `web/js/audio.js` (Web Audio cues and Ivory Avenue; HTML audio for the shared recordings) |
 | Shell | GTK 4 window | `index.html` + `server.py` |
 
 The piece models are generated from a lathe/silhouette script,
@@ -188,7 +158,7 @@ positions must produce identical node counts, in Python and in JavaScript.
 ### Testing the web build
 
 ```bash
-./scripts/run_web_tests.sh          # perft (depth 3), engine tactics, soundtrack, browser end-to-end
+./scripts/run_web_tests.sh          # perft (depth 3), engine tactics, music/server, browser end-to-end
 ./scripts/run_web_tests.sh 4        # deeper perft
 ```
 
@@ -197,9 +167,9 @@ with trusted mouse events — selecting pieces, playing moves, waiting for the
 engine's reply, undoing, flipping, promoting, and asserting the check, mate and
 stalemate states — then checks that a HiDPI viewport still lays out and that no
 console errors were raised. `?probe=1` prints a pixel census so a headless run
-can prove the canvas was actually painted. A separate Node suite checks the
-soundtrack's 32-bar form, chord voicings, swing grid, walking bass and
-Web Audio scheduling.
+can prove the canvas was actually painted. The music suite checks the shared
+library scan, choice switching, persistence, the first-gesture rule, relative
+media URLs, and the server's `audio/ogg` MIME type and byte-range responses.
 
 ### Phones and tablets
 
@@ -224,39 +194,57 @@ the pointer:
 | `?difficulty=casual\|club\|master\|human` | strength, or two-player |
 | `?flip=1` | black at the bottom |
 | `?moves=e2e4,e7e5` | replay moves on load |
-| `?theme=christmas\|classic` | choose the opening theme (overrides the saved choice) |
 | `?probe=1` | log a pixel census after each paint |
 
 ## Sound
 
-Both builds make their own sound; no audio files are shipped or downloaded.
+Move cues, the Ivory Avenue tune and the recorded jazz/classical library are
+three separate audio layers. The recordings are part of the repository and
+the installed `.deb`; nothing is downloaded at runtime.
 
-### Soundtrack
+### Music
 
-The game loops **"Ivory Avenue"**, an original 32-bar AABA swing tune in C
-major at 120 bpm. A piano comps rootless jazz voicings, an upright-style
-bass walks through every root with a chromatic approach, a ride cymbal and
-hi-hat pedal keep the swing, and a vibraphone plays the head (its bridge visits
-F#dim7). The 64-second form repeats forever. The Music chip toggles it
-independently of the move cues, and `--mute` starts both silent.
+The **Now playing** strip (under the wordmark on desktop, under the controls in
+the browser) opens the Music dialog. It offers **Off**, **Jazz**, **Classical**
+and **Ivory Avenue**; the Music chip remains a quick mute/unmute. The choice
+and its 0–100 volume are independent of the move cues and remembered between
+runs. On first use a fresh store selects Ivory Avenue, and an old on/off
+`music` setting is migrated (off → Off, on → Ivory Avenue).
 
-- **Desktop** — synthesises the tune once into
-  `~/.local/state/chess-obsidian-ivory/sounds/music-jazz.wav` (22.05 kHz mono)
-  in a background thread, then loops it through the installed player. Ringing
-  notes are folded into the next pass so the loop join is exact; only the
-  file's outer edges fade. The filename is versioned, so an older cached
-  ambient track is never replayed. The choice is remembered in `settings.json`
-  as `music`.
-- **Browser** — schedules the same arrangement bar by bar with the Web Audio
-  API, so it starts on the first tap or click. It lives on its own gain node;
-  the Music chip and the move-cue chip never interfere.
+Jazz and Classical scan `web/assets/music/jazz` and
+`web/assets/music/classical` (sorted, only `.ogg`, `.oga`, `.mp3` and `.flac`),
+shuffle each pass without letting the first track repeat the last one, advance
+automatically at end of track, and expose a **Next** button. The current
+title, composer and performer come from
+[`web/assets/music/CREDITS.txt`](web/assets/music/CREDITS.txt); the dialog's
+**Music credits** entry opens that file on both builds. Dropping a new audio
+file into either genre folder needs no code change — it is picked up the next
+time the desktop app starts or the browser page loads.
+
+- **Desktop** — Ivory Avenue is still synthesised once into
+  `~/.local/state/chess-obsidian-ivory/sounds/music-jazz.wav` (22.05 kHz
+  mono) in the background. Both that file and the recordings are played by a
+  background worker with end-of-track detection, stop and volume: GStreamer
+  via `gi` is preferred, then `gst-play-1.0`, then `ffplay`. On GStreamer the
+  volume changes live; a missing backend leaves music silent and logs a line
+  rather than failing. `music_choice`, `music_volume` (and the legacy `music`
+  flag) live in `settings.json` alongside the cue preference.
+- **Browser** — cues and Ivory Avenue use the Web Audio API; jazz and classical
+  use one `HTMLAudioElement` at a time, loaded from relative URLs. The
+  `server.py` endpoint `api/music` is generated by scanning the two folders
+  and carries the credits metadata; audio files are served with matching MIME
+  types and byte-range support. Nothing sounds before the first click, tap or
+  key press, and a saved on-mode starts on that gesture.
+
+`--mute` starts both the move cues and the music silent on the desktop. The
+`M` key toggles the cues, not the music.
 
 ### Move cues
 
-- **Desktop** — cues are synthesised once into 44.1 kHz mono WAVs under the
-  same `sounds/` directory and handed to whichever player is installed
-  (`paplay`, `pw-play`, `aplay`, `ffplay` or `play`). Each cue plays in a
-  short-lived subprocess, so a move never waits for audio. If no player is
+- **Desktop** — cues are synthesised once into 44.1 kHz mono WAVs under
+  `~/.local/state/chess-obsidian-ivory/sounds/` and handed to whichever player
+  is installed (`paplay`, `pw-play`, `aplay`, `ffplay` or `play`). Playback runs
+  in a short-lived subprocess, so a move never waits for audio. If no player is
   found the game runs silently and the debug log says so — sound is never a
   hard dependency. Toggle with the speaker chip in the sidebar or the `M` key;
   the choice is remembered in `settings.json` as `sound`.
@@ -360,9 +348,12 @@ Measured with the local contention benchmark (1536x830, HiDPI scale 2):
 | New game | **New game** button, or `N` |
 | Undo | **Undo** button, or `U` (works even while the engine thinks) |
 | Flip board | **Flip** button, or `F` |
-| Theme | Tree-shaped chip in the sidebar, or `T` |
 | Strength | **Casual / Club / Master** segments |
 | Two-player | **2P** segment |
+| Music on/off | **Music** chip |
+| Choose Off / Jazz / Classical / Ivory Avenue | **Now playing** strip → Music dialog |
+| Next recording | **Next** in the Music dialog |
+| Music volume | slider in the Music dialog (independent of move cues) |
 
 ## Layout
 
@@ -372,30 +363,31 @@ chess_app/
   ai.py            alpha-beta search, evaluation, difficulty levels
   controller.py    game state machine — no GTK, fully unit-testable
   art.py           piece geometry (bezier paths) + ivory/obsidian palettes
-  christmas.py     desktop Christmas artwork: costumes, wreath, lights, snow
-  themes.py        Classic / Christmas palettes and the live theme switch
   canvas.py        backend-neutral Canvas + Pillow backend (offline renders)
   cairo_backend.py Cairo backend + PaintCache (layouts/sprites/surfaces)
   ui.py            layout, board layers (static / overlays / pieces)
   ui_sidebar.py    sidebar (static chrome / dynamic content), promotion modal
   app.py           GTK4 shell: window, input, animation, pulse, threading, CLI
+  music_library.py recordings scan, credits, shuffle playlist, playback backends
 tests/
   test_perft.py       perft node counts (engine correctness)
   test_ai.py          tactics, legality, latency, self-play
   test_controller.py  selection, undo, promotion, 2P, mate/stalemate, castling
   test_app_smoke.py   GTK input logic driven through a stubbed `gi`
+  test_music.py       library scan, credits, shuffle, settings, playback worker
+  test_sound.py       cue synthesis and the generated Ivory Avenue tune
 scripts/
   run.sh              launch the desktop app
   build_deb.sh        build dist/chess-obsidian-ivory_<ver>_all.deb
   run_web.sh          serve the browser build on loopback
   run_tests.sh        desktop suites
-  run_web_tests.sh    rules, engine and browser suites
+  run_web_tests.sh    rules, engine, music/server and browser suites
 web/
   index.html, style.css
-  js/                 chess.js, ai.js, app.js, worker.js, audio.js, scene3d.js,
-                      christmas3d.js
+  js/                 chess.js, ai.js, app.js, worker.js, audio.js, scene3d.js
   js/vendor/          three.js + GLTFLoader + RoomEnvironment (vendored)
   assets/pieces.glb   generated by tools/build_pieces.py (Blender)
+  assets/music/       the shared jazz/classical Ogg library plus CREDITS.txt
 ```
 
 Developer-only helpers (benchmarks, headless screenshot harnesses, the artwork
@@ -411,7 +403,7 @@ Xvfb; like `tools/`, that folder is not tracked.
 ## Tests
 
 ```bash
-./scripts/run_tests.sh                 # all four suites
+./scripts/run_tests.sh                 # all desktop suites
 python3 tests/test_perft.py 4          # deeper perft
 ```
 

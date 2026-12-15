@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Test suites for the browser build: rules (perft), engine, and a real-browser
-# end-to-end pass driven over the DevTools protocol.
+# Test suites for the browser build: rules (perft), engine, music/library and
+# server checks, and a real-browser end-to-end pass over the DevTools protocol.
 #   ./scripts/run_web_tests.sh          # perft to depth 3
 #   ./scripts/run_web_tests.sh 4        # deeper perft
 set -uo pipefail
@@ -22,7 +22,7 @@ run() {
 
 run "rules: perft parity (depth $DEPTH)" node tests_web/perft.mjs "$DEPTH"
 run "engine: tactics + self-play" node tests_web/ai.mjs
-run "music: form, harmony and scheduler" node tests_web/music.mjs
+run "music: soundtrack, library and server" node tests_web/music.mjs
 
 # the e2e suite needs a server and a chromium to drive
 if command -v chromium >/dev/null 2>&1 || [[ -n "${CHROMIUM:-}" ]]; then
