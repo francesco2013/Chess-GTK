@@ -22,6 +22,7 @@ run() {
 
 run "rules: perft parity (depth $DEPTH)" node tests_web/perft.mjs "$DEPTH"
 run "engine: tactics + self-play" node tests_web/ai.mjs
+run "language: catalogue and helpers" node tests_web/i18n.mjs
 # one server for the music/library checks and the browser suite; the tests get
 # its URL, they never start processes themselves
 PORTFILE="$(mktemp)"

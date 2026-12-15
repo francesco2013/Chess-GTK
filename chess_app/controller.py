@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 
 from .ai import evaluate
+from .i18n import normalise_language, tr
 from .chesslib import (BLACK, START_FEN, WHITE, Move, State, apply_move,
                        in_check, legal_moves, outcome, san, sq_name)
 from .ui import View
@@ -14,16 +15,22 @@ SET_SIZE = {"P": 8, "N": 2, "B": 2, "R": 2, "Q": 1}
 
 
 class Game:
-    def __init__(self, difficulty: str = "club", mode: str = "ai", human: str = WHITE):
+    def __init__(self, difficulty: str = "club", mode: str = "ai", human: str = WHITE,
+                 language: str = "en"):
         self.difficulty = difficulty
         self.mode = mode
         self.human = human
+        self.language = normalise_language(language)
         self.new_game()
+
+    def _color_name(self, color: str) -> str:
+        return tr(self.language, "color.white" if color == WHITE else "color.black")
 
     # -- lifecycle --------------------------------------------------------- #
     def new_game(self) -> None:
         self.state = State.from_fen(START_FEN)
-        self.view = View(state=self.state, difficulty=self.difficulty, mode=self.mode)
+        self.view = View(state=self.state, difficulty=self.difficulty, mode=self.mode,
+                         language=self.language)
         self.history: list[State] = []
         self.sans: list[str] = []
         self.captured = {WHITE: [], BLACK: []}
@@ -56,6 +63,7 @@ class Game:
     def _sync(self) -> None:
         v = self.view
         v.state = self.state
+        v.language = self.language
         v.moves_san = self.sans
         v.captured_white = self.captured[WHITE]
         v.captured_black = self.captured[BLACK]
@@ -68,14 +76,21 @@ class Game:
         if self.result:
             winner, why = self.result
             if winner in (WHITE, BLACK):
-                v.status = f"Checkmate — {COLOR_NAME[winner]} wins"
-                v.result_headline = "Checkmate"
-                v.result_detail = f"{COLOR_NAME[winner]} wins · {len(self.sans)} moves"
+                name = self._color_name(winner)
+                v.status = tr(self.language, "status.checkmate", color=name)
+                v.result_headline = tr(self.language, "result.checkmate")
+                v.result_detail = tr(self.language, "result.win_detail",
+                                     count=len(self.sans),
+                                     color=name, moves=len(self.sans))
             else:
-                v.status = f"Draw — {why}"
-                v.result_headline = "Draw"
-                v.result_detail = f"{why} · {len(self.sans)} moves"
-            v.subtitle = f"{len(self.sans)} moves"
+                reason = tr(self.language, f"reason.{why}")
+                v.status = tr(self.language, "status.draw", reason=reason)
+                v.result_headline = tr(self.language, "result.draw")
+                v.result_detail = tr(self.language, "result.draw_detail",
+                                     count=len(self.sans),
+                                     reason=reason, moves=len(self.sans))
+            v.subtitle = tr(self.language, "subtitle.moves",
+                            count=len(self.sans), n=len(self.sans))
             v.result = why
             v.selected = None
             v.legal = []
@@ -92,11 +107,14 @@ class Game:
                 king = self.state.king_square(self.state.turn)
                 v.check_replies = len(replies)
                 v.check_all_king = all(m.frm == king for m in replies)
-                v.status = f"{COLOR_NAME[self.state.turn]} is in check"
+                v.status = tr(self.language, "status.in_check",
+                              color=self._color_name(self.state.turn))
             else:
-                v.status = f"{COLOR_NAME[self.state.turn]} to move"
-            v.subtitle = f"Move {self.state.fullmove}" + (
-                " · check" if v.in_check else "")
+                v.status = tr(self.language, "status.to_move",
+                              color=self._color_name(self.state.turn))
+            v.subtitle = tr(self.language, "subtitle.move",
+                            n=self.state.fullmove) + (
+                tr(self.language, "subtitle.check") if v.in_check else "")
         # advantage for the eval bar (white-relative centipawns)
         v.eval_cp = evaluate(self.state)
         if v.selected is not None:
@@ -150,19 +168,20 @@ class Game:
         self.view.selected = sq
         self.view.legal = self.legal_from(sq)
         piece = self.state.at(sq) or "?"
-        name = {"P": "pawn", "N": "knight", "B": "bishop", "R": "rook",
-                "Q": "queen", "K": "king"}.get(piece.upper(), "piece")
+        piece_key = {"P": "pawn", "N": "knight", "B": "bishop", "R": "rook",
+                     "Q": "queen", "K": "king"}.get(piece.upper(), "unknown")
+        name = tr(self.language, f"piece.{piece_key}")
         if self.view.legal:
             self.view.hint = ""
             log.debug("select %s (%s): %d legal moves %s", sq_name(sq), piece,
                       len(self.view.legal), [m.uci() for m in self.view.legal])
         elif self.view.check_sq is not None:
             # the whole point: say WHY nothing happens
-            self.view.hint = f"The {name} can't help — you're in check."
+            self.view.hint = tr(self.language, "hint.in_check", piece=name)
             log.info("select %s (%s): no legal moves — in check, %d replies",
                      sq_name(sq), piece, self.view.check_replies)
         else:
-            self.view.hint = f"The {name} has no legal moves."
+            self.view.hint = tr(self.language, "hint.no_moves", piece=name)
             log.info("select %s (%s): no legal moves", sq_name(sq), piece)
 
     def play_promotion(self, letter: str) -> None:
@@ -256,6 +275,15 @@ class Game:
             self.difficulty = key
         self._sync()
         log.info("mode=%s difficulty=%s", self.mode, self.difficulty)
+
+    def set_language(self, language: str) -> str:
+        """Switch every view string to ``language`` and repaint status."""
+        self.language = normalise_language(language)
+        self.view.language = self.language
+        self.view.hint = ""
+        self._sync()
+        log.info("language=%s", self.language)
+        return self.language
 
     # -- engine ------------------------------------------------------------- #
     def ai_to_move(self) -> bool:

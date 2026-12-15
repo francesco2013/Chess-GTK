@@ -6,7 +6,7 @@ cd "$HERE"
 PY=/usr/bin/python3
 command -v "$PY" >/dev/null 2>&1 || PY=python3
 fail=0
-for t in tests/test_perft.py tests/test_ai.py tests/test_controller.py \
+for t in tests/test_perft.py tests/test_ai.py tests/test_controller.py tests/test_i18n.py \
          tests/test_app_smoke.py tests/test_logging.py tests/test_sound.py \
          tests/test_music.py; do
   echo "=== $t ==="

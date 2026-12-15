@@ -6,6 +6,8 @@
 // unlock()/start() from a user gesture (browsers refuse to start audio
 // otherwise); a saved on-mode waits for that gesture.
 
+import { getLanguage, t } from "./i18n.js";
+
 const PREF_KEY = "chess.sound";
 
 const CUES = {
@@ -533,22 +535,26 @@ export class Music {
   }
 
   get title() {
-    if (this.mode === "off") return "Music off";
+    const language = getLanguage();
+    if (this.mode === "off") return t("music.off", {}, language);
     if (this.mode === "ivory") return JAZZ.title;
-    if (this.libraryError) return "Music unavailable";
-    if (!this.library) return "Loading music…";
+    if (this.libraryError) return t("music.unavailable", {}, language);
+    if (!this.library) return t("music.loading", {}, language);
     if (!this.currentTrack) {
-      const label = (MUSIC_MODE_LABELS[this.mode] || "Music").toLowerCase();
-      return `No ${label} tracks found`;
+      const label = (MUSIC_MODE_LABELS[this.mode]
+        ? t(`music.mode.${this.mode}`, {}, language)
+        : t("music.fallback", {}, language)).toLowerCase();
+      return t("music.no_tracks", { genre: label }, language);
     }
-    return this.currentTrack.title || "Untitled";
+    return this.currentTrack.title || t("music.untitled", {}, language);
   }
 
   get byline() {
+    const language = getLanguage();
     if (this.mode === "off") return "";
-    if (this.mode === "ivory") return "Synthesised in the app";
-    if (this.libraryError) return "Could not load the music library";
-    if (!this.library) return "Loading…";
+    if (this.mode === "ivory") return t("music.byline.synth", {}, language);
+    if (this.libraryError) return t("music.library_error_byline", {}, language);
+    if (!this.library) return t("music.loading_short", {}, language);
     const track = this.currentTrack;
     if (!track) return "";
     if (track.byline) return track.byline;

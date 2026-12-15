@@ -11,11 +11,9 @@ for audio.
 """
 from __future__ import annotations
 
-import json
 import logging
 import math
 import os
-import pwd
 import random
 import shutil
 import subprocess
@@ -24,11 +22,16 @@ import wave
 from array import array
 
 from . import music_library as music_lib
+from .i18n import normalise_language, tr
+from .preferences import (APP_DIR_NAME, default_state_dir as _default_state_dir,
+                          load_settings as _load_settings,
+                          save_setting as _save_setting,
+                          save_settings as _save_settings,
+                          settings_path as _settings_path)
 
 log = logging.getLogger("chessapp")
 
 SAMPLE_RATE = 44100
-APP_DIR_NAME = "chess-obsidian-ivory"
 
 # Players in preference order. All of them take a file path (ffplay needs flags).
 PLAYERS = [
@@ -703,44 +706,6 @@ def find_player():
     return None, None
 
 
-def _settings_path(state_dir: str | None = None) -> str:
-    return os.path.join(state_dir or _default_state_dir(), "settings.json")
-
-
-def _load_settings(state_dir: str | None = None) -> dict:
-    try:
-        with open(_settings_path(state_dir), encoding="utf-8") as fh:
-            data = json.load(fh)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def _save_setting(state_dir: str | None, key: str, value) -> None:
-    """Merge one key into settings.json so sound and music never clobber
-    each other's preference."""
-    settings = _load_settings(state_dir)
-    settings[key] = value
-    try:
-        os.makedirs(state_dir or _default_state_dir(), exist_ok=True)
-        with open(_settings_path(state_dir), "w", encoding="utf-8") as fh:
-            json.dump(settings, fh)
-    except OSError as exc:
-        log.debug("could not persist %s preference: %s", key, exc)
-
-
-def _save_settings(state_dir: str | None, updates: dict) -> None:
-    """Merge several keys in one write (used for mode + legacy mirrors)."""
-    settings = _load_settings(state_dir)
-    settings.update(updates)
-    try:
-        os.makedirs(state_dir or _default_state_dir(), exist_ok=True)
-        with open(_settings_path(state_dir), "w", encoding="utf-8") as fh:
-            json.dump(settings, fh)
-    except OSError as exc:
-        log.debug("could not persist %s: %s", ", ".join(updates), exc)
-
-
 def _legacy_music_enabled(value) -> bool:
     """Interpret the old boolean-ish "music" value; missing means on."""
     if isinstance(value, bool):
@@ -864,9 +829,11 @@ class Music:
     def __init__(self, sound: Sound, enabled: bool | None = None,
                  state_dir: str | None = None, *, mode: str | None = None,
                  volume: int | None = None, library=None,
-                 player_factory=None, rng=None, on_change=None):
+                 player_factory=None, rng=None, on_change=None,
+                 language: str | None = None):
         self.sound = sound
         self.state_dir = state_dir or sound.state_dir
+        self.language = normalise_language(language)
         self.path = os.path.join(self.state_dir, "sounds", MUSIC_FILE)
         self._migrate_settings(self.state_dir)
 
@@ -991,13 +958,17 @@ class Music:
 
     def now_playing(self) -> tuple[str, str]:
         if self.mode == music_lib.MUSIC_MODE_OFF:
-            return "Music off", ""
+            return tr(self.language, "music.off"), ""
         if self.mode == music_lib.MUSIC_MODE_IVORY:
-            return MUSIC_TITLE, self.SYNTH_BYLINE
+            return MUSIC_TITLE, tr(self.language, "music.byline.synth")
         track = self._current
         if track is None:
-            label = music_lib.MUSIC_MODE_LABELS.get(self.mode, "Music")
-            return f"No {label.lower()} tracks found", ""
+            if self.mode in music_lib.MUSIC_MODE_KEYS:
+                label = tr(self.language, f"music.mode.{self.mode}")
+            else:
+                label = tr(self.language, "music.fallback")
+            return tr(self.language, "music.no_tracks",
+                      genre=label.lower()), ""
         return track.title, track.byline
 
     def has_next(self) -> bool:
@@ -1226,11 +1197,3 @@ class Music:
                     return
             if advanced:
                 self._notify()
-
-
-def _default_state_dir() -> str:
-    # The account's home comes from the system account database, not from the
-    # process environment, so the cue player's file paths never depend on
-    # environment variables.
-    home = pwd.getpwuid(os.getuid()).pw_dir
-    return os.path.join(home, ".local", "state", APP_DIR_NAME)

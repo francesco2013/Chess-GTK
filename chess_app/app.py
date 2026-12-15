@@ -24,6 +24,8 @@ from . import __version__, debug_log  # noqa: E402
 from .cairo_backend import CairoCanvas, PaintCache  # noqa: E402
 from .chesslib import sq_name  # noqa: E402
 from .controller import Game  # noqa: E402
+from .i18n import (normalise_language, save_language,  # noqa: E402
+                   stored_language)
 from .ui import layout, square_at  # noqa: E402
 from .sound import Music, Sound  # noqa: E402
 from .ui_sidebar import DIFF_LABELS, paint_app  # noqa: E402
@@ -62,7 +64,9 @@ class ChessWindow(Gtk.ApplicationWindow):
         self.set_size_request(940, 660)
 
         opts = opts or {}
-        self.game = Game(difficulty=opts.get("difficulty") or "club")
+        self.language = normalise_language(opts.get("language") or stored_language())
+        self.game = Game(difficulty=opts.get("difficulty") or "club",
+                         language=self.language)
 
         # Sound is generated on first use and played out-of-band; a machine with
         # no audio player simply stays silent (see chess_app/sound.py).
@@ -78,7 +82,7 @@ class ChessWindow(Gtk.ApplicationWindow):
                         else Music.stored_mode())
         self.music = Music(
             self.sound, mode=initial_mode, volume=Music.stored_volume(),
-            on_change=self._queue_music_sync)
+            on_change=self._queue_music_sync, language=self.language)
         self._press_x = 0.0
         self._sync_music_state(redraw=False)
         if self.music.enabled:
@@ -289,6 +293,11 @@ class ChessWindow(Gtk.ApplicationWindow):
             cx, cy, cw, ch = chip
             if cx <= x <= cx + cw and cy <= y <= cy + ch:
                 return "music"
+        chip = L.get("language_chip")
+        if chip:
+            cx, cy, cw, ch = chip
+            if cx <= x <= cx + cw and cy <= y <= cy + ch:
+                return "language"
         for bid, (bx, by, bw, bh) in L.get("buttons", {}).items():
             if bx <= x <= bx + bw and by <= y <= by + bh:
                 return bid
@@ -417,6 +426,11 @@ class ChessWindow(Gtk.ApplicationWindow):
             log.info("music %s (%s)", "on" if self.music.enabled else "off",
                      self.music.mode)
             self._sync_music_state()
+        elif bid == "language":
+            current = getattr(self, "language", self.game.language)
+            self._set_language("it" if current == "en" else "en")
+        elif bid.startswith("language:"):
+            self._set_language(bid.split(":", 1)[1])
         elif bid == "now_playing":
             v.music_panel = True
             self._redraw()
@@ -466,6 +480,19 @@ class ChessWindow(Gtk.ApplicationWindow):
         else:
             log.warning("unknown action %r", bid)
             self._redraw()
+
+    def _set_language(self, language: str) -> str:
+        """Switch the UI language, remember it and repaint everything."""
+        code = normalise_language(language)
+        self.language = code
+        self.game.set_language(code)
+        if hasattr(self, "music"):
+            self.music.language = code
+            self._sync_music_state(redraw=False)
+        save_language(code)
+        log.info("language %s", code)
+        self._redraw()
+        return code
 
     def _on_square(self, sq: int):
         v = self.game.view
@@ -567,6 +594,9 @@ class ChessWindow(Gtk.ApplicationWindow):
             return True
         if name in ("f", "F"):
             self._activate("flip")
+            return True
+        if name in ("l", "L"):
+            self._activate("language")
             return True
         return False
 
@@ -805,7 +835,7 @@ def cairo_bridge_error() -> str | None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="chess", description="Chess — Obsidian & Ivory",
-        epilog="Shortcuts: N new game · U undo · F flip · M mute · Esc deselect")
+        epilog="Shortcuts: N new game · U undo · F flip · M mute · L language · Esc deselect")
     parser.add_argument("--fen", help="start from a FEN position")
     parser.add_argument("--difficulty", choices=("casual", "club", "master"),
                         help="engine strength")
@@ -815,6 +845,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="start with sound effects and the soundtrack off "
                              "(M toggles the effects)")
     parser.add_argument("--flip", action="store_true", help="start with black at the bottom")
+    parser.add_argument("--language", choices=("en", "it"),
+                        help="interface language (default: English, or the last choice)")
     parser.add_argument("--debug", action="store_true",
                         help="verbose logging (default): every click, move and error")
     parser.add_argument("--trace", action="store_true",
@@ -849,7 +881,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     opts = {"fen": args.fen, "difficulty": args.difficulty,
-            "mode": args.mode, "flip": args.flip, "mute": args.mute}
+            "mode": args.mode, "flip": args.flip, "mute": args.mute,
+            "language": args.language}
     log.info("starting %s (args=%s)", __version__, vars(args))
     try:
         code = ChessApp(opts).run([sys.argv[0], *rest])

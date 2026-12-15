@@ -13,11 +13,11 @@
 <body>
 <div id="app">
   <main id="stage">
-    <canvas id="board" aria-label="3D chess board"></canvas>
+    <canvas id="board" aria-label="3D chess board" data-i18n-aria-label="board.aria"></canvas>
     <div id="vignette" aria-hidden="true"></div>
-    <div id="promo" class="overlay hidden" role="dialog" aria-label="Choose promotion">
+    <div id="promo" class="overlay hidden" role="dialog" aria-label="Choose promotion" data-i18n-aria-label="promo.aria">
       <div id="promoCard">
-        <div class="overlayTitle">Promote to</div>
+        <div class="overlayTitle" data-i18n="promo.title">Promote to</div>
         <div id="promoOptions"></div>
       </div>
     </div>
@@ -38,7 +38,7 @@
     <section id="statusCard" class="card">
       <div id="statusText">White to move</div>
       <div id="evalRow">
-        <div id="evalTrack" title="Engine evaluation">
+        <div id="evalTrack" title="Engine evaluation" data-i18n-title="eval.title">
           <div id="evalWhite"></div>
           <div id="evalNeedle"></div>
         </div>
@@ -47,37 +47,41 @@
     </section>
 
     <section id="captureCard" class="card">
-      <div class="capRow"><span class="capName">White</span><span id="capWhite" class="capPieces"></span><span id="capWhiteScore" class="capScore"></span></div>
-      <div class="capRow"><span class="capName">Black</span><span id="capBlack" class="capPieces"></span><span id="capBlackScore" class="capScore"></span></div>
+      <div class="capRow"><span class="capName" data-i18n="color.white">White</span><span id="capWhite" class="capPieces"></span><span id="capWhiteScore" class="capScore"></span></div>
+      <div class="capRow"><span class="capName" data-i18n="color.black">Black</span><span id="capBlack" class="capPieces"></span><span id="capBlackScore" class="capScore"></span></div>
     </section>
 
     <section id="movesCard" class="card">
-      <div class="cardTitle">Moves</div>
+      <div class="cardTitle" data-i18n="moves.heading">Moves</div>
       <ol id="movesList" tabindex="0"></ol>
     </section>
 
     <section id="controlCard" class="card">
-      <div class="seg" id="diffSeg" role="radiogroup" aria-label="Opponent"></div>
+      <div class="seg" id="diffSeg" role="radiogroup" aria-label="Opponent" data-i18n-aria-label="difficulty.aria"></div>
       <div class="btnRow">
-        <button id="btnNew" type="button">New game</button>
-        <button id="btnUndo" type="button">Undo</button>
-        <button id="btnFlip" type="button">Flip</button>
-        <button id="btnView" type="button" title="Reset camera (R)">Reset view</button>
+        <button id="btnNew" type="button" data-i18n="button.new">New game</button>
+        <button id="btnUndo" type="button" data-i18n="button.undo">Undo</button>
+        <button id="btnFlip" type="button" data-i18n="button.flip">Flip</button>
+        <button id="btnView" type="button" title="Reset camera (R)" data-i18n="button.reset_view" data-i18n-title="button.reset_view_title">Reset view</button>
       </div>
       <div class="chipRow">
-        <button id="chipSound" class="chip" type="button" aria-pressed="false">Sound</button>
-        <button id="chipMusic" class="chip" type="button" aria-pressed="false" title="Turn music on or off">Music</button>
-        <button id="chipHaptics" class="chip" type="button" aria-pressed="false">Haptics</button>
+        <button id="chipSound" class="chip" type="button" aria-pressed="false" data-i18n="chip.sound">Sound</button>
+        <button id="chipMusic" class="chip" type="button" aria-pressed="false" title="Turn music on or off" data-i18n="chip.music" data-i18n-title="chip.music_title">Music</button>
+        <button id="chipHaptics" class="chip" type="button" aria-pressed="false" data-i18n="chip.haptics">Haptics</button>
       </div>
-      <button id="nowPlaying" class="nowPlaying" type="button" title="Music settings">
-        <span class="nowPlayingLabel">Now playing</span>
+      <label id="languageRow" class="languageRow" for="languageSelect">
+        <span data-i18n="language.label">Language</span>
+        <select id="languageSelect" data-i18n-aria-label="language.aria"></select>
+      </label>
+      <button id="nowPlaying" class="nowPlaying" type="button" title="Music settings" data-i18n-title="music.settings">
+        <span class="nowPlayingLabel" data-i18n="music.now_playing">Now playing</span>
         <span id="nowPlayingTitle" class="nowPlayingTitle">Ivory Avenue</span>
         <span id="nowPlayingByline" class="nowPlayingByline">Synthesised in the app</span>
       </button>
       <p id="hint" class="hint" aria-live="polite"></p>
     </section>
 
-    <footer id="panelFoot">
+    <footer id="panelFoot" data-i18n="footer.hint">
       Drag a piece to move &middot; drag the background to orbit &middot; scroll to zoom
     </footer>
   </aside>
@@ -85,23 +89,23 @@
 <div id="musicModal" class="modal hidden" role="dialog" aria-modal="true"
      aria-labelledby="musicModalTitle">
   <div id="musicCard" class="musicCard">
-    <div class="overlayTitle" id="musicModalTitle">Music</div>
+    <div class="overlayTitle" id="musicModalTitle" data-i18n="music.heading">Music</div>
     <div id="musicNowTitle" class="musicNowTitle">Ivory Avenue</div>
     <div id="musicNowByline" class="musicNowByline">Synthesised in the app</div>
-    <div id="musicModes" class="musicModes" role="radiogroup" aria-label="Music choice"></div>
+    <div id="musicModes" class="musicModes" role="radiogroup" aria-label="Music choice" data-i18n-aria-label="music.choice_aria"></div>
     <div class="musicActions">
-      <button id="musicNext" class="musicBtn" type="button">Next</button>
+      <button id="musicNext" class="musicBtn" type="button" data-i18n="music.next">Next</button>
       <a id="musicCredits" class="musicLink" href="assets/music/CREDITS.txt"
-         target="_blank" rel="noopener">Music credits</a>
+         target="_blank" rel="noopener" data-i18n="music.credits">Music credits</a>
     </div>
     <label class="musicVolume" for="musicVolume">
-      <span>Volume</span>
+      <span data-i18n="music.volume">Volume</span>
       <input id="musicVolume" type="range" min="0" max="100" step="1" value="100">
       <span id="musicVolumeValue">100%</span>
     </label>
     <div class="musicFoot">
       <span id="musicStatus" class="musicStatus" aria-live="polite"></span>
-      <button id="musicClose" class="musicBtn" type="button">Done</button>
+      <button id="musicClose" class="musicBtn" type="button" data-i18n="music.done">Done</button>
     </div>
   </div>
 </div>

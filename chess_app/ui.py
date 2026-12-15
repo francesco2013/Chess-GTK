@@ -84,6 +84,7 @@ class View:
     music_volume: int = 100
     music_has_next: bool = False
     music_panel: bool = False                       # open music dialog
+    language: str = "en"                            # UI language code
 
 
 # --------------------------------------------------------------------------- #
@@ -132,6 +133,7 @@ def layout(w: int, h: int) -> dict:
     # speaker and music toggles, in the title row
     L["sound_chip"] = (sx + sw - 26, sy + 6, 22, 22)
     L["music_chip"] = (sx + sw - 54, sy + 6, 22, 22)
+    L["language_chip"] = (sx + sw - 82, sy + 6, 22, 22)
     L["music_modal"] = _music_modal_layout(w, h)
     return L
 

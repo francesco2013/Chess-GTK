@@ -7,9 +7,11 @@ import {
 } from "./chess.js";
 import { chooseMove, evaluate, LEVELS } from "./ai.js";
 import { Sound, Haptics, Music, MUSIC_MODES } from "./audio.js";
+import {
+  LANGUAGES, getLanguage, normaliseLanguage, saveLanguage, setLanguage, storedLanguage, t,
+} from "./i18n.js";
 import { Chess3D } from "./scene3d.js";
 
-const COLOR_NAME = { w: "White", b: "Black" };
 const SET_SIZE = { P: 8, N: 2, B: 2, R: 2, Q: 1 };
 const PIECE_VALUE = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0 };
 const DIFF_LABELS = [
@@ -21,28 +23,35 @@ const GLYPH = {
 };
 const PIECE_NAME = { P: "pawn", N: "knight", B: "bishop", R: "rook", Q: "queen", K: "king" };
 
-function newView(state) {
+function newView(state, language = "en") {
   return {
     state, orientation: "w", selected: null, legal: [], lastMove: null, checkSq: null,
-    hoverSq: null, status: "White to move", subtitle: "", mode: "ai",
+    hoverSq: null, status: t("status.to_move", {
+      color: t("color.white", {}, language),
+    }, language), subtitle: "", mode: "ai",
     difficulty: "club", thinking: false, soundOn: false, musicOn: false, hapticsOn: false,
     hapticsAvailable: false, hint: "", resultHeadline: "", resultDetail: "",
     anim: null, capturedWhite: [], capturedBlack: [], result: null, promotion: null,
-    evalCp: 0, inCheck: false, checkReplies: 0, checkAllKing: false,
+    evalCp: 0, inCheck: false, checkReplies: 0, checkAllKing: false, language,
   };
 }
 
 class Game {
-  constructor(difficulty = "club", mode = "ai", human = WHITE) {
+  constructor(difficulty = "club", mode = "ai", human = WHITE, language = "en") {
     this.difficulty = difficulty;
     this.mode = mode;
     this.human = human;
+    this.language = normaliseLanguage(language);
     this.newGame();
+  }
+
+  colorName(color) {
+    return t(color === "w" ? "color.white" : "color.black", {}, this.language);
   }
 
   newGame() {
     this.state = fromFen(START_FEN);
-    this.view = newView(this.state);
+    this.view = newView(this.state, this.language);
     this.view.difficulty = this.difficulty;
     this.view.mode = this.mode;
     this.history = [];
@@ -62,9 +71,10 @@ class Game {
     // reports the imbalance.
     this.captured = { w: [], b: [] };
     this.pendingAnim = null;
-    Object.assign(this.view, newView(this.state), {
+    Object.assign(this.view, newView(this.state, this.language), {
       difficulty: this.difficulty, mode: this.mode,
       capturedWhite: this.captured.w, capturedBlack: this.captured.b,
+      language: this.language,
     });
     this.sync();
   }
@@ -99,17 +109,26 @@ class Game {
     v.checkSq = inCheck(this.state) ? k : null;
     const [out, reason] = outcome(this.state);
     this.result = out !== "ongoing" ? [out, reason] : null;
+    v.language = this.language;
     if (this.result) {
       if (out === WHITE || out === BLACK) {
-        v.status = `Checkmate — ${COLOR_NAME[out]} wins`;
-        v.resultHeadline = "Checkmate";
-        v.resultDetail = `${COLOR_NAME[out]} wins · ${this.sans.length} moves`;
+        const name = this.colorName(out);
+        v.status = t("status.checkmate", { color: name }, this.language);
+        v.resultHeadline = t("result.checkmate", {}, this.language);
+        v.resultDetail = t("result.win_detail", {
+          color: name, moves: this.sans.length, count: this.sans.length,
+        }, this.language);
       } else {
-        v.status = `Draw — ${reason}`;
-        v.resultHeadline = "Draw";
-        v.resultDetail = `${reason} · ${this.sans.length} moves`;
+        const why = t(`reason.${reason}`, {}, this.language);
+        v.status = t("status.draw", { reason: why }, this.language);
+        v.resultHeadline = t("result.draw", {}, this.language);
+        v.resultDetail = t("result.draw_detail", {
+          reason: why, moves: this.sans.length, count: this.sans.length,
+        }, this.language);
       }
-      v.subtitle = `${this.sans.length} moves`;
+      v.subtitle = t("subtitle.moves", {
+        n: this.sans.length, count: this.sans.length,
+      }, this.language);
       v.result = reason;
       v.selected = null;
       v.legal = [];
@@ -128,11 +147,16 @@ class Game {
         const king = kingSquare(this.state, this.state.turn);
         v.checkReplies = replies.length;
         v.checkAllKing = replies.every((m) => m.frm === king);
-        v.status = `${COLOR_NAME[this.state.turn]} is in check`;
+        v.status = t("status.in_check", {
+          color: this.colorName(this.state.turn),
+        }, this.language);
       } else {
-        v.status = `${COLOR_NAME[this.state.turn]} to move`;
+        v.status = t("status.to_move", {
+          color: this.colorName(this.state.turn),
+        }, this.language);
       }
-      v.subtitle = `Move ${this.state.fullmove}${v.inCheck ? " · check" : ""}`;
+      v.subtitle = t("subtitle.move", { n: this.state.fullmove }, this.language) +
+        (v.inCheck ? t("subtitle.check", {}, this.language) : "");
     }
     v.evalCp = evaluate(this.state);
     if (v.selected != null) {
@@ -156,10 +180,12 @@ class Game {
     v.selected = sq;
     v.legal = this.legalFrom(sq);
     const piece = this.state.squares[sq] || "?";
-    const name = PIECE_NAME[piece.toUpperCase()] || "piece";
+    const pieceKey = PIECE_NAME[piece.toUpperCase()] || "unknown";
+    const name = t(`piece.${pieceKey}`, {}, this.language);
     if (v.legal.length) v.hint = "";
-    else if (v.checkSq !== null) v.hint = `The ${name} can't help — you're in check.`;
-    else v.hint = `The ${name} has no legal moves.`;
+    else if (v.checkSq !== null) {
+      v.hint = t("hint.in_check", { piece: name }, this.language);
+    } else v.hint = t("hint.no_moves", { piece: name }, this.language);
   }
 
   clickSquare(sq) {
@@ -230,6 +256,14 @@ class Game {
 
   flip() { this.view.orientation = this.view.orientation === "w" ? "b" : "w"; }
 
+  setLanguage(language) {
+    this.language = normaliseLanguage(language);
+    this.view.language = this.language;
+    this.view.hint = "";
+    this.sync();
+    return this.language;
+  }
+
   setDifficulty(key) {
     if (key === "human") this.mode = "human";
     else { this.mode = "ai"; this.difficulty = key; }
@@ -244,7 +278,12 @@ class Game {
 // ------------------------------------------------------------------ wiring ----
 export function startApp(canvas) {
   const $ = (id) => document.getElementById(id);
-  const game = new Game();
+  const qp = new URLSearchParams(location.search);
+  // English stays the default; ?lang=it or a previous choice switches us.
+  const initialLanguage = normaliseLanguage(qp.get("lang") || storedLanguage());
+  setLanguage(initialLanguage);
+  if (qp.get("lang")) saveLanguage(initialLanguage);
+  const game = new Game("club", "ai", WHITE, initialLanguage);
   const sound = new Sound(Sound.storedPreference());
   const music = new Music(sound, Music.storedMode(), Music.storedVolume());
   const haptics = new Haptics();
@@ -425,14 +464,15 @@ export function startApp(canvas) {
   const musicModal = $("musicModal");
   const musicModes = $("musicModes");
   const nowPlayingButton = $("nowPlaying");
+  const languageSelect = $("languageSelect");
 
   function buildDiffSeg() {
     const seg = $("diffSeg");
     seg.innerHTML = "";
-    for (const [key, label] of DIFF_LABELS) {
+    for (const [key] of DIFF_LABELS) {
       const b = document.createElement("button");
       b.type = "button";
-      b.textContent = label;
+      b.textContent = t(`difficulty.${key}`);
       b.setAttribute("role", "radio");
       b.dataset.diff = key;
       b.addEventListener("click", () => activate(`diff:${key}`));
@@ -442,15 +482,53 @@ export function startApp(canvas) {
 
   function buildMusicModes() {
     musicModes.innerHTML = "";
-    for (const [key, label] of MUSIC_MODES) {
+    for (const [key] of MUSIC_MODES) {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = label;
+      button.textContent = t(`music.mode.${key}`);
       button.dataset.mode = key;
       button.setAttribute("role", "radio");
       button.addEventListener("click", () => chooseMusicMode(key));
       musicModes.appendChild(button);
     }
+  }
+
+  function buildLanguageSelect() {
+    languageSelect.innerHTML = "";
+    for (const [code, label] of LANGUAGES) {
+      const option = document.createElement("option");
+      option.value = code;
+      option.textContent = label;
+      languageSelect.appendChild(option);
+    }
+    languageSelect.value = game.language;
+  }
+
+  function applyStaticTranslations() {
+    for (const el of document.querySelectorAll("[data-i18n]")) {
+      el.textContent = t(el.dataset.i18n);
+    }
+    for (const el of document.querySelectorAll("[data-i18n-title]")) {
+      el.setAttribute("title", t(el.dataset.i18nTitle));
+    }
+    for (const el of document.querySelectorAll("[data-i18n-aria-label]")) {
+      el.setAttribute("aria-label", t(el.dataset.i18nAriaLabel));
+    }
+    document.documentElement.lang = getLanguage();
+  }
+
+  function chooseLanguage(language) {
+    const code = normaliseLanguage(language);
+    setLanguage(code);
+    saveLanguage(code);
+    game.setLanguage(code);
+    applyStaticTranslations();
+    buildDiffSeg();
+    buildMusicModes();
+    buildLanguageSelect();
+    syncUI();
+    log("language", code);
+    return code;
   }
 
   function chooseMusicMode(mode) {
@@ -494,6 +572,13 @@ export function startApp(canvas) {
     return s;
   }
 
+  function noMovesNote() {
+    const v = game.view;
+    if (v.result) return t("moves.none_played");
+    const color = t(v.state.turn === "w" ? "color.white" : "color.black").toLowerCase();
+    return t("moves.none_yet_start", { color });
+  }
+
   function renderMoves() {
     let html = "";
     for (let i = 0; i < game.sans.length; i += 2) {
@@ -502,7 +587,8 @@ export function startApp(canvas) {
       html += `<li><span class="num">${i / 2 + 1}.</span><span class="mv">${white}</span>` +
               `<span class="mv">${black}</span></li>`;
     }
-    movesList.innerHTML = html || `<li><span class="num"></span><span class="mv" style="color:var(--text-dim)">No moves yet</span></li>`;
+    movesList.innerHTML = html ||
+      `<li><span class="num"></span><span class="mv" style="color:var(--text-dim)">${noMovesNote()}</span></li>`;
     movesList.scrollTop = movesList.scrollHeight;
   }
 
@@ -557,10 +643,10 @@ export function startApp(canvas) {
     $("musicVolumeValue").textContent = `${music.volume}%`;
     $("musicCredits").setAttribute("href", music.creditsUrl || "assets/music/CREDITS.txt");
     const status = $("musicStatus");
-    if (music.libraryError) status.textContent = "Music library unavailable";
-    else if (!hasLibrary) status.textContent = "Loading music…";
+    if (music.libraryError) status.textContent = t("music.library_error");
+    else if (!hasLibrary) status.textContent = t("music.loading");
     else if (music.mode !== "off" && music.mode !== "ivory" && !music.currentTrack) {
-      status.textContent = "No tracks in this genre";
+      status.textContent = t("music.no_tracks_genre");
     } else {
       status.textContent = "";
     }
@@ -577,6 +663,14 @@ export function startApp(canvas) {
 
   function activate(id) {
     log("action", id);
+    if (id === "language") {
+      chooseLanguage(game.language === "en" ? "it" : "en");
+      return;
+    }
+    if (id.startsWith("language:")) {
+      chooseLanguage(id.slice(9));
+      return;
+    }
     if (id === "sound") {
       game.view.soundOn = sound.toggle();
       if (game.view.soundOn) feedback("select");
@@ -626,7 +720,6 @@ export function startApp(canvas) {
   }
 
   // ---- URL hooks (dev / screenshot harness) --------------------------------
-  const qp = new URLSearchParams(location.search);
   if (qp.get("difficulty")) game.setDifficulty(qp.get("difficulty"));
   if (qp.get("fen")) game.loadFen(qp.get("fen"));
   if (qp.get("fen")) {
@@ -683,6 +776,7 @@ export function startApp(canvas) {
   $("chipSound").addEventListener("click", () => activate("sound"));
   $("chipMusic").addEventListener("click", () => activate("music"));
   $("chipHaptics").addEventListener("click", () => activate("haptics"));
+  languageSelect.addEventListener("change", (ev) => chooseLanguage(ev.target.value));
   nowPlayingButton.addEventListener("click", openMusicModal);
   $("musicClose").addEventListener("click", closeMusicModal);
   musicModal.addEventListener("click", (ev) => {
@@ -730,11 +824,14 @@ export function startApp(canvas) {
     else if (k === "u") { activate("undo"); ev.preventDefault(); }
     else if (k === "f") { activate("flip"); ev.preventDefault(); }
     else if (k === "r") { activate("view"); ev.preventDefault(); }
+    else if (k === "l") { activate("language"); ev.preventDefault(); }
   });
 
   new ResizeObserver(() => scene.resize()).observe(canvas.parentElement);
   window.addEventListener("orientationchange", () => setTimeout(() => scene.resize(), 120));
 
+  applyStaticTranslations();
+  buildLanguageSelect();
   buildDiffSeg();
   buildMusicModes();
   music.onChange = () => syncUI();
@@ -756,6 +853,7 @@ export function startApp(canvas) {
   };
   window.__chess = {
     game, activate, onSquare, paint: () => syncUI(), ready: true,
+    setLanguage: (language) => chooseLanguage(language),
     audio: sound, music, haptics, scene,
     squareCenter: (sq) => scene.projectSquare(sq),
     buttonCenter: (id) => {
@@ -796,6 +894,7 @@ export function startApp(canvas) {
         soundOn: game.view.soundOn, musicOn: game.view.musicOn,
         hapticsOn: game.view.hapticsOn,
         hapticsAvailable: game.view.hapticsAvailable,
+        language: game.language,
         cues: sound.played.slice(), lastHaptic: haptics.last, flashes: flashCount,
         soundChip: rect($("chipSound")), musicChip: rect($("chipMusic")),
         hapticsChip: rect($("chipHaptics")),
@@ -808,7 +907,7 @@ export function startApp(canvas) {
         nowPlaying: rect(nowPlayingButton),
         musicNextDisabled: $("musicNext").disabled,
         evalBox: rect($("evalTrack")),
-        emptyMovesText: game.sans.length ? "" : "No moves yet",
+        emptyMovesText: game.sans.length ? "" : noMovesNote(),
       };
     },
     pixels: () => {

@@ -11,6 +11,7 @@ import textwrap
 
 from .canvas import Canvas
 from .chesslib import FILES
+from .i18n import tr
 from .music_library import MUSIC_MODES
 from .ui import (THEME, View, draw_board_overlays, draw_board_pieces,
                  draw_board_static, draw_piece, layout, panel, piece_placer,
@@ -37,6 +38,18 @@ def _material(view: View, color: str) -> int:
     return max(0, mine - theirs)
 
 
+def difficulty_label(language: str, key: str) -> str:
+    if key not in ("casual", "club", "master", "human"):
+        key = "club"
+    return tr(language, f"difficulty.{key}")
+
+
+def mode_chip(language: str, view: View) -> str:
+    if view.mode == "human":
+        return tr(language, "mode.two_players").upper()
+    return difficulty_label(language, view.difficulty).upper()
+
+
 def no_moves_note(view: View) -> str:
     """Caption for an empty move list.
 
@@ -44,9 +57,11 @@ def no_moves_note(view: View) -> str:
     has no plies at all, so the old fixed "white to start" contradicted the
     turn card right above it.
     """
+    language = getattr(view, "language", "en")
     if view.result:
-        return "No moves were played."
-    return f"No moves yet — {'white' if view.state.turn == 'w' else 'black'} to start."
+        return tr(language, "moves.none_played")
+    color = tr(language, "color.white" if view.state.turn == "w" else "color.black")
+    return tr(language, "moves.none_yet_start", color=color.lower())
 
 
 # --------------------------------------------------------------------------- #
@@ -173,6 +188,26 @@ def _music_chip(cv: Canvas, L: dict, view: View) -> None:
         cv.line(cx - 6.5, cy + 6.5, cx + 6.5, cy - 6.5, ink, 1.5, 0.95)
 
 
+def _language_chip(cv: Canvas, L: dict, view: View) -> None:
+    """Language toggle: shows the active language code (EN / IT)."""
+    rect = L.get("language_chip")
+    if not rect:
+        return
+    x, y, w, h = rect
+    hover = view.hover_button == "language"
+    code = str(getattr(view, "language", "en")).upper()
+    rr = 6.0
+    cv.rect(x, y, w, h, ("solid", "#000000", 0.30), radius=rr)
+    cv.stroke([("M", x + rr, y), ("L", x + w - rr, y), ("L", x + w, y + rr),
+               ("L", x + w, y + h - rr), ("L", x + w - rr, y + h),
+               ("L", x + rr, y + h), ("L", x, y + h - rr), ("L", x, y + rr), ("Z",)],
+              THEME["gold_hi"] if hover else THEME["gold_soft"], 1.0,
+              alpha=1.0 if hover else 0.9)
+    ink = THEME["gold_hi"] if hover else THEME["text_dim"]
+    tracked(cv, x + w / 2, y + h / 2, code, 7.6, ink, tracking=0.5,
+            anchor="mm", weight="bold")
+
+
 def _ellipsize(cv: Canvas, text, size, max_width, weight="normal", family="sans"):
     """Trim a label to fit, ending it with an ellipsis when needed."""
     if not text:
@@ -283,7 +318,8 @@ def draw_music_panel(cv: Canvas, w: int, h: int, L: dict, view: View) -> None:
     panel(cv, (mx, my, mw, mh), radius=16, top="#241C18", bottom="#151111",
           edge="#4A3A2C")
 
-    tracked(cv, mx + pad, my + 21, "MUSIC", 11, THEME["gold_hi"],
+    language = getattr(view, "language", "en")
+    tracked(cv, mx + pad, my + 21, tr(language, "music.heading"), 11, THEME["gold_hi"],
             tracking=2.6, anchor="lt", weight="bold")
     title_lines = _wrap_lines(cv, view.music_title, 15.0, inner, 2, weight="bold")
     for i, line in enumerate(title_lines):
@@ -295,7 +331,7 @@ def draw_music_panel(cv: Canvas, w: int, h: int, L: dict, view: View) -> None:
                 anchor="lt")
     cv.line(mx + pad, my + 120, mx + mw - pad, my + 120,
             THEME["gold_soft"], 1.0, 0.3)
-    tracked(cv, mx + pad, my + 131, "CHOOSE MUSIC", 8.5, THEME["text_faint"],
+    tracked(cv, mx + pad, my + 131, tr(language, "music.choose"), 8.5, THEME["text_faint"],
             tracking=1.8, anchor="lt", weight="bold")
 
     seg_x, seg_y, seg_w, seg_h = (mx + pad, my + 146, inner, 34)
@@ -313,19 +349,19 @@ def draw_music_panel(cv: Canvas, w: int, h: int, L: dict, view: View) -> None:
         elif hover:
             cv.rect(bx + 2, by + 2, bw - 4, bh - 4,
                     ("solid", "#FFFFFF", 0.05), radius=8)
-        label = dict(MUSIC_MODES).get(key, key)
+        label = tr(language, f"music.mode.{key}") if key in dict(MUSIC_MODES) else key
         colour = (THEME["gold_hi"] if selected else
                   (THEME["text"] if hover else THEME["text_dim"]))
         cv.text(bx + bw / 2, by + bh / 2, label, 11.5, colour,
                 anchor="mm", weight="bold" if selected else "normal")
 
-    _music_button(cv, modal["next"], "Next",
+    _music_button(cv, modal["next"], tr(language, "music.next"),
                   enabled=view.music_has_next,
                   hover=view.hover_button == "music_next",
                   pressed=view.pressed_button == "music_next")
 
     lx, ly, _lw, _lh = modal["volume_label"]
-    tracked(cv, lx, ly, "VOLUME", 8.5, THEME["text_faint"],
+    tracked(cv, lx, ly, tr(language, "music.volume"), 8.5, THEME["text_faint"],
             tracking=1.8, anchor="lt", weight="bold")
     cv.text(mx + mw - pad, ly - 1, f"{int(view.music_volume)}%", 10.5,
             THEME["text_dim"], anchor="rt")
@@ -345,10 +381,10 @@ def draw_music_panel(cv: Canvas, w: int, h: int, L: dict, view: View) -> None:
     _music_button(cv, modal["volume_up"], "+", enabled=True,
                   hover=view.hover_button == "vol_up",
                   pressed=view.pressed_button == "vol_up")
-    _music_button(cv, modal["credits"], "Music credits", enabled=True,
+    _music_button(cv, modal["credits"], tr(language, "music.credits"), enabled=True,
                   hover=view.hover_button == "music_credits",
                   pressed=view.pressed_button == "music_credits")
-    _music_button(cv, modal["close"], "Done", enabled=True,
+    _music_button(cv, modal["close"], tr(language, "music.done"), enabled=True,
                   hover=view.hover_button == "music_close",
                   pressed=view.pressed_button == "music_close")
 
@@ -399,6 +435,7 @@ def _eval_bar(cv: Canvas, rect, cp: int):
 def draw_sidebar_dynamic(cv: Canvas, L: dict, view: View) -> None:
     sx, sy, sw, sh = L["sidebar"]
     cv.grad_box = (sx, sy, sx + sw, sy + sh)
+    language = getattr(view, "language", "en")
 
     # ---- now playing ------------------------------------------------------ #
     _draw_now_playing(cv, L, view)
@@ -408,34 +445,34 @@ def draw_sidebar_dynamic(cv: Canvas, L: dict, view: View) -> None:
     mover = view.state.turn
     draw_piece(cv, "K" if mover == "w" else "k", tx + 12, ty + 11, 54,
                shadow=False)
-    name = "White" if mover == "w" else "Black"
+    name = tr(language, "color.white" if mover == "w" else "color.black")
     chip = None
     CHECK_INK = "#ED7A5C"
     if view.result:
-        headline = view.result_headline or "Game over"
+        headline = view.result_headline or tr(language, "turn.game_over")
         sub = view.result_detail or view.subtitle
         col = THEME["gold_hi"]
     elif view.thinking:
-        headline, sub, col = "Thinking", "searching…", THEME["text_dim"]
-        chip = ("2 PLAYERS" if view.mode == "human"
-                else MODE_NAME.get(view.difficulty, "Club").upper())
+        headline = tr(language, "turn.thinking")
+        sub = tr(language, "turn.searching")
+        col = THEME["text_dim"]
+        chip = mode_chip(language, view)
     elif getattr(view, "in_check", False):
-        headline = f"{name} is in check"
+        headline = tr(language, "status.in_check", color=name)
         replies = getattr(view, "check_replies", 0)
         if getattr(view, "check_all_king", False):
-            advice = "the king must move"
+            advice = tr(language, "turn.check_advice_king")
         else:
-            advice = "move the king, block, or capture"
-        sub = f"{replies} legal repl{'y' if replies == 1 else 'ies'} — {advice}"
+            advice = tr(language, "turn.check_advice_any")
+        sub = tr(language, "turn.check_replies", count=replies,
+                 n=replies, advice=advice)
         col = CHECK_INK
-        chip = ("2 PLAYERS" if view.mode == "human"
-                else MODE_NAME.get(view.difficulty, "Club").upper())
+        chip = mode_chip(language, view)
     else:
-        headline = f"{name} to move"
-        sub = view.subtitle or f"Move {view.state.fullmove}"
+        headline = tr(language, "status.to_move", color=name)
+        sub = view.subtitle or tr(language, "subtitle.move", n=view.state.fullmove)
         col = THEME["text"]
-        chip = ("2 PLAYERS" if view.mode == "human"
-                else MODE_NAME.get(view.difficulty, "Club").upper())
+        chip = mode_chip(language, view)
 
     # a transient explanation replaces the subtitle, never the headline
     hint = getattr(view, "hint", "")
@@ -477,7 +514,7 @@ def draw_sidebar_dynamic(cv: Canvas, L: dict, view: View) -> None:
         cv.rect(px, ry, pw, 50, ("solid", "#241C18", 0.85 if is_turn else 0.35), radius=10)
         if is_turn:
             cv.rect(px, ry, 2.6, 50, ("solid", THEME["gold"], 0.9), radius=1.3)
-        label = "White" if color == "w" else "Black"
+        label = tr(language, "color.white" if color == "w" else "color.black")
         cv.text(px + 14, ry + 15, label, 13,
                 THEME["text"] if is_turn else THEME["text_dim"], anchor="lt", weight="bold")
         taken = view.captured_white if color == "w" else view.captured_black
@@ -490,7 +527,8 @@ def draw_sidebar_dynamic(cv: Canvas, L: dict, view: View) -> None:
 
     # ---- move list -------------------------------------------------------- #
     mx, my, mw, mh = L["moves"]
-    cv.text(mx + 2, my - 2, "MOVES", 9.5, THEME["text_faint"], anchor="lt")
+    cv.text(mx + 2, my - 2, tr(language, "moves.heading"), 9.5, THEME["text_faint"],
+            anchor="lt")
     moves = view.moves_san
     pairs = [(moves[i], moves[i + 1] if i + 1 < len(moves) else "")
              for i in range(0, len(moves), 2)]
@@ -507,7 +545,9 @@ def draw_sidebar_dynamic(cv: Canvas, L: dict, view: View) -> None:
     if not pairs:
         cv.text(mx + 2, list_y + 4, no_moves_note(view), 12,
                 THEME["text_faint"], anchor="lt")
-        hints = (("New game", "N"), ("Undo", "U"), ("Flip board", "F"))
+        hints = ((tr(language, "keyhint.new"), "N"),
+                 (tr(language, "keyhint.undo"), "U"),
+                 (tr(language, "keyhint.flip"), "F"))
         hy = list_y + 42
         for label, key in hints:
             cv.text(mx + 2, hy, label, 11, THEME["text_faint"], anchor="lt", alpha=0.75)
@@ -540,7 +580,9 @@ def draw_sidebar_dynamic(cv: Canvas, L: dict, view: View) -> None:
                         weight="bold" if is_last else "normal")
 
     # ---- buttons ---------------------------------------------------------- #
-    for bid, label in (("new", "New game"), ("undo", "Undo"), ("flip", "Flip")):
+    for bid, label in (("new", tr(language, "button.new")),
+                       ("undo", tr(language, "button.undo")),
+                       ("flip", tr(language, "button.flip"))):
         _button(cv, L["buttons"][bid], label, hover=view.hover_button == bid,
                 pressed=view.pressed_button == bid)
 
@@ -550,11 +592,15 @@ def draw_sidebar_dynamic(cv: Canvas, L: dict, view: View) -> None:
     # ---- soundtrack toggle ------------------------------------------------- #
     _music_chip(cv, L, view)
 
+    # ---- language toggle --------------------------------------------------- #
+    _language_chip(cv, L, view)
+
     # ---- difficulty / mode segmented control ------------------------------ #
     dx, dy, dw, dh = L["diff"]
     seg_w = dw / len(DIFF_LABELS)
     is_human = view.mode == "human"
-    for i, (key, label) in enumerate(DIFF_LABELS):
+    for i, (key, _label) in enumerate(DIFF_LABELS):
+        label = difficulty_label(language, key)
         rx = dx + i * seg_w
         sel = (key == "human" and is_human) or (
             key != "human" and not is_human and view.difficulty == key)
@@ -581,7 +627,8 @@ def draw_promotion(cv: Canvas, L: dict, view: View) -> None:
     cv.fill(RR(cx - 10, cy - 10, cw + 20, ch + 20, 22), ("solid", "#000000", 0.35))
     panel(cv, (cx, cy, cw, ch), radius=16, top="#241C18", bottom="#151111",
           edge="#4A3A2C")
-    tracked(cv, cx + cw / 2, cy + 13, "PROMOTE TO", 9, THEME["text_dim"],
+    tracked(cv, cx + cw / 2, cy + 13,
+            tr(getattr(view, "language", "en"), "promo.title"), 9, THEME["text_dim"],
             tracking=2.2, anchor="mt", weight="bold")
     rects = {}
     color = view.promotion["color"]
