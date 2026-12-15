@@ -772,7 +772,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--mode", choices=("ai", "human"),
                         help="opponent or two players")
     parser.add_argument("--mute", action="store_true",
-                        help="start with sound off (the M key toggles it)")
+                        help="start with sound effects and the soundtrack off "
+                             "(M toggles the effects; the Music chip toggles the score)")
     parser.add_argument("--flip", action="store_true", help="start with black at the bottom")
     parser.add_argument("--theme", choices=("christmas", "classic"), default="christmas",
                         help="visual theme (default: christmas; classic is the original set)")

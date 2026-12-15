@@ -206,37 +206,182 @@ export class Sound {
 }
 
 // ---------------------------------------------------------------- music ----
-// The ambient soundtrack: a slow, endless D-minor wash (Dm - Bb - F - C at
-// 60 bpm) built from warm detuned pads, a soft bass root and a sparse melody
-// wandering the D natural minor scale. Like the cues above it is synthesised
-// live — nothing is downloaded — and it lives on its own gain node, so the
+// "Ivory Avenue": an original, happy 32-bar AABA swing tune in C major.
+// The desktop build synthesises the same arrangement in chess_app/sound.py.
+//
+//  * 120 bpm, with straight eighths swung onto a triplet grid
+//  * piano comping through rootless jazz voicings
+//  * an upright-style walking bass approaching each new root by a semitone
+//  * ride cymbal and hi-hat pedal for the classic "ding, ding-a-ding" pulse
+//  * a vibraphone playing the head, whose bridge visits F#dim7
+//
+// Nothing is sampled or downloaded. The whole tune is scheduled live, one bar
+// at a time, and loops forever. It lives on its own gain node, so the
 // sound-effects toggle and the music toggle never interfere with each other.
 
 const MUSIC_KEY = "chess.music";
-const MUSIC_LEVEL = 0.5;        // overall soundtrack level, well under the cues
-const BEAT = 1.0;               // 60 bpm
-const CHORD_BEATS = 8;
-const CHORD_DUR = CHORD_BEATS * BEAT;
+const MUSIC_LEVEL = 0.9;        // overall soundtrack level, kept under the cues
+const JAZZ_BPM = 120;
+const BEAT = 60 / JAZZ_BPM;
+const BAR_BEATS = 4;
+const BAR_DUR = BEAT * BAR_BEATS;
 
-// Dm - Bb - F - C: pensive, never quite resolving, so it loops without a seam.
-const CHORDS = [
-  { pad: [146.83, 174.61, 220.00, 293.66], bass: 73.42 },   // D minor
-  { pad: [116.54, 146.83, 174.61, 233.08], bass: 58.27 },   // B-flat
-  { pad: [174.61, 220.00, 261.63], bass: 87.31 },           // F
-  { pad: [130.81, 164.81, 196.00], bass: 65.41 },           // C
-];
-// D natural minor, from D4 up to D5
-const SCALE = [293.66, 329.63, 349.23, 392.00, 440.00, 466.16, 523.25, 587.33];
-const MELODY_SLOTS = [0.5, 2.0, 3.5, 5.0, 6.5];   // beats within a chord
+// The chord table mirrors MUSIC_CHORDS in chess_app/sound.py. `root` is a bass
+// MIDI note; `voicing` is the piano's rootless right hand.
+export const JAZZ = {
+  title: "Ivory Avenue",
+  bpm: JAZZ_BPM,
+  bars: 32,
+  chords: {
+    Cmaj7: { root: 36, third: 4, fifth: 7, seventh: 11, voicing: [64, 67, 71, 74] },
+    Am7: { root: 33, third: 3, fifth: 7, seventh: 10, voicing: [67, 72, 76] },
+    Dm7: { root: 38, third: 3, fifth: 7, seventh: 10, voicing: [65, 69, 72, 76] },
+    G7: { root: 43, third: 4, fifth: 7, seventh: 10, voicing: [65, 69, 71, 76] },
+    Em7: { root: 40, third: 3, fifth: 7, seventh: 10, voicing: [67, 71, 74, 78] },
+    A7: { root: 33, third: 4, fifth: 7, seventh: 10, voicing: [67, 71, 73, 76] },
+    Fmaj7: { root: 41, third: 4, fifth: 7, seventh: 11, voicing: [64, 67, 69, 72] },
+    "F#dim7": { root: 42, third: 3, fifth: 6, seventh: 9, voicing: [66, 69, 72, 75] },
+  },
+  // One bar per entry; two names split the bar into two-beat chords.
+  // A A' | B | A, with a ii-V turnaround into the top of the loop.
+  progression: [
+    ["Cmaj7"], ["Am7"], ["Dm7"], ["G7"],
+    ["Em7"], ["A7"], ["Dm7"], ["G7"],
+    ["Cmaj7"], ["Am7"], ["Dm7"], ["G7"],
+    ["Em7", "A7"], ["Dm7", "G7"], ["Cmaj7"], ["Cmaj7"],
+    ["Fmaj7"], ["F#dim7"], ["Cmaj7"], ["A7"],
+    ["Dm7"], ["G7"], ["Em7", "A7"], ["Dm7", "G7"],
+    ["Cmaj7"], ["Am7"], ["Dm7"], ["G7"],
+    ["Em7", "A7"], ["Dm7", "G7"], ["Cmaj7"], ["Dm7", "G7"],
+  ],
+  // [beat within the bar, length in beats, note name] — straight eighths
+  // here; swingTime() gives them their lilt when they are scheduled.
+  melody: [
+    // A
+    [[0.0, 0.5, "E5"], [0.5, 0.5, "G5"], [1.0, 1.5, "B5"], [2.5, 0.5, "A5"], [3.0, 1.0, "G5"]],
+    [[0.0, 0.5, "E5"], [0.5, 0.5, "C5"], [1.0, 1.0, "A4"], [2.0, 0.5, "C5"], [2.5, 0.5, "E5"], [3.0, 1.0, "G5"]],
+    [[0.0, 0.5, "F5"], [0.5, 0.5, "E5"], [1.0, 1.0, "D5"], [2.0, 0.5, "A4"], [2.5, 0.5, "C5"], [3.0, 1.0, "D5"]],
+    [[0.0, 1.0, "B4"], [1.0, 0.5, "D5"], [1.5, 0.5, "F5"], [2.0, 1.0, "E5"], [3.0, 1.0, "D5"]],
+    [[0.0, 0.5, "G5"], [0.5, 0.5, "E5"], [1.0, 1.0, "B4"], [2.0, 0.5, "D5"], [2.5, 0.5, "E5"], [3.0, 1.0, "G5"]],
+    [[0.0, 0.5, "E5"], [0.5, 0.5, "C#5"], [1.0, 1.5, "A4"], [2.5, 0.5, "C#5"], [3.0, 1.0, "E5"]],
+    [[0.0, 1.0, "F5"], [1.0, 0.5, "D5"], [1.5, 0.5, "E5"], [2.0, 1.0, "F5"], [3.0, 0.5, "E5"], [3.5, 0.5, "C5"]],
+    [[0.0, 1.5, "D5"], [1.5, 0.5, "B4"], [2.0, 0.5, "G4"], [2.5, 0.5, "A4"], [3.0, 0.5, "B4"], [3.5, 0.5, "D5"]],
+    // A'
+    [[0.0, 0.5, "E5"], [0.5, 0.5, "G5"], [1.0, 1.5, "B5"], [2.5, 0.5, "A5"], [3.0, 1.0, "G5"]],
+    [[0.0, 0.5, "E5"], [0.5, 0.5, "C5"], [1.0, 1.0, "A4"], [2.0, 0.5, "C5"], [2.5, 0.5, "E5"], [3.0, 1.0, "G5"]],
+    [[0.0, 1.0, "A4"], [1.0, 0.5, "C5"], [1.5, 0.5, "D5"], [2.0, 0.5, "F5"], [2.5, 0.5, "E5"], [3.0, 1.0, "D5"]],
+    [[0.0, 1.0, "B4"], [1.0, 0.5, "D5"], [1.5, 0.5, "F5"], [2.0, 1.0, "G5"], [3.0, 0.5, "F5"], [3.5, 0.5, "D5"]],
+    [[0.0, 0.5, "E5"], [0.5, 0.5, "G5"], [1.0, 1.0, "B5"], [2.0, 0.5, "A5"], [2.5, 0.5, "G5"], [3.0, 1.0, "E5"]],
+    [[0.0, 0.5, "C#5"], [0.5, 0.5, "E5"], [1.0, 1.0, "G5"], [2.0, 0.5, "E5"], [2.5, 0.5, "C#5"], [3.0, 1.0, "A4"]],
+    [[0.0, 0.5, "E5"], [0.5, 0.5, "G5"], [1.0, 0.5, "A5"], [1.5, 0.5, "G5"], [2.0, 1.0, "E5"], [3.0, 1.0, "C5"]],
+    [[3.0, 0.5, "G5"], [3.5, 0.5, "A5"]],
+    // B
+    [[0.0, 1.0, "C6"], [1.0, 0.5, "A5"], [1.5, 0.5, "G5"], [2.0, 1.5, "A5"], [3.5, 0.5, "C6"]],
+    [[0.0, 0.5, "F#5"], [0.5, 0.5, "A5"], [1.0, 1.0, "C6"], [2.0, 0.5, "A5"], [2.5, 0.5, "F#5"], [3.0, 1.0, "D5"]],
+    [[0.0, 0.5, "E5"], [0.5, 0.5, "G5"], [1.0, 1.5, "B5"], [2.5, 0.5, "A5"], [3.0, 1.0, "G5"]],
+    [[0.0, 1.0, "E5"], [1.0, 0.5, "C#5"], [1.5, 0.5, "E5"], [2.0, 1.0, "G5"], [3.0, 1.0, "E5"]],
+    [[0.0, 0.5, "F5"], [0.5, 0.5, "G5"], [1.0, 1.0, "A5"], [2.0, 0.5, "F5"], [2.5, 0.5, "E5"], [3.0, 1.0, "D5"]],
+    [[0.0, 1.0, "B4"], [1.0, 0.5, "D5"], [1.5, 0.5, "F5"], [2.0, 1.0, "E5"], [3.0, 1.0, "D5"]],
+    [[0.0, 0.5, "E5"], [0.5, 0.5, "G5"], [1.0, 1.0, "B5"], [2.0, 0.5, "C#5"], [2.5, 0.5, "E5"], [3.0, 1.0, "G5"]],
+    [[0.0, 1.0, "F5"], [1.0, 0.5, "E5"], [1.5, 0.5, "D5"], [2.0, 1.0, "B4"], [3.0, 0.5, "D5"], [3.5, 0.5, "F5"]],
+    // A, home again
+    [[0.0, 0.5, "E5"], [0.5, 0.5, "G5"], [1.0, 1.5, "B5"], [2.5, 0.5, "A5"], [3.0, 1.0, "G5"]],
+    [[0.0, 0.5, "E5"], [0.5, 0.5, "C5"], [1.0, 0.5, "A4"], [1.5, 0.5, "C5"], [2.0, 0.5, "E5"], [2.5, 0.5, "G5"], [3.0, 1.0, "E5"]],
+    [[0.0, 0.5, "F5"], [0.5, 0.5, "E5"], [1.0, 1.0, "D5"], [2.0, 0.5, "A4"], [2.5, 0.5, "C5"], [3.0, 1.0, "D5"]],
+    [[0.0, 1.0, "B4"], [1.0, 0.5, "D5"], [1.5, 0.5, "F5"], [2.0, 1.0, "E5"], [3.0, 1.0, "D5"]],
+    [[0.0, 0.5, "G5"], [0.5, 0.5, "E5"], [1.0, 1.0, "B4"], [2.0, 0.5, "D5"], [2.5, 0.5, "C#5"], [3.0, 1.0, "A4"]],
+    [[0.0, 1.0, "D5"], [1.0, 0.5, "F5"], [1.5, 0.5, "A5"], [2.0, 0.5, "G5"], [2.5, 0.5, "F5"], [3.0, 1.0, "D5"]],
+    [[0.0, 2.0, "E5"], [2.0, 1.0, "G5"], [3.0, 1.0, "C5"]],
+    [[0.0, 1.0, "A4"], [1.0, 0.5, "C5"], [1.5, 0.5, "D5"], [2.0, 0.5, "F5"], [2.5, 0.5, "E5"], [3.0, 1.0, "D5"]],
+  ],
+  // Piano comping rhythms [beat, length] and the pattern used by each bar.
+  comp: [
+    [[0.0, 0.75], [1.5, 0.4], [3.0, 0.8]],
+    [[0.0, 1.0], [2.0, 0.5], [3.0, 0.75]],
+    [[0.5, 0.5], [1.5, 0.75], [2.5, 0.4], [3.5, 0.4]],
+    [[0.0, 0.5], [1.0, 0.75], [2.5, 0.5], [3.5, 0.4]],
+    [[0.0, 1.5], [2.5, 0.5], [3.5, 0.4]],
+    [[0.0, 0.5], [1.5, 0.5], [2.0, 0.75], [3.5, 0.4]],
+    [[1.0, 0.75], [2.5, 0.5], [3.0, 0.75]],
+    [[0.0, 0.75], [2.5, 0.75]],
+  ],
+  compBars: [
+    0, 2, 1, 3, 0, 2, 1, 4,                // A
+    2, 0, 4, 3, 1, 2, 5, 4,                // A'
+    0, 1, 2, 3, 4, 5, 6, 7,                // B
+    0, 2, 1, 3, 0, 2, 6, 7,                // A / turnaround
+  ],
+  ride: [[0.0, 1.0], [1.0, 0.78], [1.5, 0.58],
+         [2.0, 0.9], [3.0, 0.78], [3.5, 0.58]],
+  hats: [1.0, 3.0],
+};
 
-/** Same deterministic linear congruential generator the desktop build uses,
- *  so the melody wanders the same way in both builds. */
-function lcg(seed) {
-  let state = seed & 0x7fffffff;
-  return () => {
-    state = (1103515245 * state + 12345) & 0x7fffffff;
-    return state / 0x7fffffff;
-  };
+const NOTE_SEMITONES = {
+  C: 0, "C#": 1, Db: 1, D: 2, "D#": 3, Eb: 3, E: 4, F: 5,
+  "F#": 6, Gb: 6, G: 7, "G#": 8, Ab: 8, A: 9, "A#": 10, Bb: 10, B: 11,
+};
+
+function midiHz(midi) {
+  return 440 * 2 ** ((midi - 69) / 12);
+}
+
+/** 'F#5' -> frequency in Hz (A4 = 440), matching chess_app/sound.py. */
+export function noteHz(name) {
+  const pitch = name.length > 2 ? name.slice(0, 2) : name.slice(0, 1);
+  const octave = Number(name.slice(pitch.length));
+  return midiHz(12 * (octave + 1) + NOTE_SEMITONES[pitch]);
+}
+
+/** Map a straight score position (in beats) onto a swing triplet grid. */
+export function swingTime(beat) {
+  const whole = Math.floor(beat + 1e-9);
+  const frac = beat - whole;
+  if (frac < 0.5) return whole + frac * (4 / 3);
+  return whole + 2 / 3 + (frac - 0.5) * (2 / 3);
+}
+
+/** [(chord, start beat, beats)] for a bar of one or two chords. */
+function barSegments(chords) {
+  if (chords.length === 1) return [[chords[0], 0, BAR_BEATS]];
+  return chords.map((name, i) => [
+    name, BAR_BEATS * i / chords.length, BAR_BEATS / chords.length]);
+}
+
+function chordAt(chords, position) {
+  const segments = barSegments(chords);
+  for (const [name, start, beats] of segments) {
+    if (start <= position && position < start + beats) return name;
+  }
+  return segments[segments.length - 1][0];
+}
+
+function approach(root, target) {
+  const below = target - 1, above = target + 1;
+  return Math.abs(below - root) <= Math.abs(above - root) ? below : above;
+}
+
+/** Four quarter notes of walking bass for one bar: [beat, bass MIDI note]. */
+export function jazzBassLine(barIndex) {
+  const chords = JAZZ.progression[barIndex];
+  const segments = barSegments(chords);
+  const following = JAZZ.progression[(barIndex + 1) % JAZZ.bars][0];
+  const notes = [];
+  segments.forEach(([name, start, beats], i) => {
+    const chord = JAZZ.chords[name];
+    const nextName = i + 1 < segments.length ? segments[i + 1][0] : following;
+    const nextRoot = JAZZ.chords[nextName].root;
+    if (beats >= BAR_BEATS) {
+      const middle = barIndex % 2 === 0
+        ? [chord.third, chord.fifth] : [chord.fifth, chord.third];
+      notes.push([start, chord.root], [start + 1, chord.root + middle[0]],
+        [start + 2, chord.root + middle[1]],
+        [start + 3, approach(chord.root, nextRoot)]);
+    } else {
+      notes.push([start, chord.root],
+        [start + beats / 2, approach(chord.root, nextRoot)]);
+    }
+  });
+  return notes;
 }
 
 export class Music {
@@ -245,10 +390,14 @@ export class Music {
     this.enabled = enabled;
     this.playing = false;
     this._gain = null;
+    this._lead = null;
+    this._comp = null;
+    this._bass = null;
+    this._drums = null;
+    this._lfo = null;
     this._timer = 0;
-    this._nextChord = 0;
-    this._chordIdx = 0;
-    this._rng = lcg(0x5eed);
+    this._nextBar = 0;
+    this._barIdx = 0;
   }
 
   static storedPreference() {
@@ -276,14 +425,34 @@ export class Music {
       this._gain = ctx.createGain();
       this._gain.gain.value = 0.0001;
       this._gain.connect(ctx.destination);
+      // Per-instrument buses keep the mix tidy, and the lead bus carries the
+      // vibraphone's gentle motor tremolo.
+      const bus = () => {
+        const gain = ctx.createGain();
+        gain.gain.value = 1;
+        gain.connect(this._gain);
+        return gain;
+      };
+      this._lead = bus();
+      this._comp = bus();
+      this._bass = bus();
+      this._drums = bus();
+      const lfo = ctx.createOscillator();
+      lfo.type = "sine";
+      lfo.frequency.value = 4.8;
+      const depth = ctx.createGain();
+      depth.gain.value = 0.07;
+      lfo.connect(depth).connect(this._lead.gain);
+      lfo.start();
+      this._lfo = lfo;
     }
     const t = ctx.currentTime + 0.05;
     const g = this._gain.gain;
     g.cancelScheduledValues(t);
     g.setValueAtTime(Math.max(0.0001, g.value), t);
     g.linearRampToValueAtTime(MUSIC_LEVEL, t + 2.5);
-    this._nextChord = t + 0.15;
-    this._chordIdx = 0;
+    this._nextBar = t + 0.15;
+    this._barIdx = 0;
     this.playing = true;
     this._timer = setInterval(() => this._tick(), 250);
     this._tick();
@@ -297,14 +466,23 @@ export class Music {
     this._timer = 0;
     const ctx = this.sound.ctx;
     const gain = this._gain;
+    const lfo = this._lfo;
     this._gain = null;
+    this._lead = null;
+    this._comp = null;
+    this._bass = null;
+    this._drums = null;
+    this._lfo = null;
     if (!ctx || !gain) return;
     const t = ctx.currentTime;
     const g = gain.gain;
     g.cancelScheduledValues(t);
     g.setValueAtTime(Math.max(0.0001, g.value), t);
     g.linearRampToValueAtTime(0.0001, t + 1.2);
-    setTimeout(() => { try { gain.disconnect(); } catch (err) { /* already gone */ } }, 1600);
+    setTimeout(() => {
+      try { gain.disconnect(); } catch (err) { /* already gone */ }
+      try { lfo.stop(); } catch (err) { /* already stopped */ }
+    }, 1600);
   }
 
   setEnabled(on) {
@@ -320,98 +498,133 @@ export class Music {
   }
 
   // -- scheduling -----------------------------------------------------------
-  // A small look-ahead scheduler: every quarter second it queues whatever
-  // chords start within the next ~1.6 s, so timing never depends on timer
-  // jitter and the pads can overlap their releases seamlessly.
+  // A small look-ahead scheduler: every quarter second it queues any bar that
+  // starts within the next ~1.6 s. The 32-bar form then repeats seamlessly;
+  // note tails simply ring across the bar (and loop) boundary.
   _tick() {
     const ctx = this.sound.ctx;
-    if (!this.playing || !ctx) return;
+    if (!this.playing || !ctx || !this._gain) return;
+    // If the tab was frozen, skip the bars that are wholly in the past
+    // instead of dumping a burst of overdue notes into the audio graph.
+    if (this._nextBar < ctx.currentTime - 0.25) {
+      const missed = Math.ceil((ctx.currentTime - this._nextBar) / BAR_DUR);
+      this._nextBar += missed * BAR_DUR;
+      this._barIdx += missed;
+    }
     const horizon = ctx.currentTime + 1.6;
-    while (this._nextChord < horizon) {
-      this._scheduleChord(this._chordIdx % CHORDS.length, this._nextChord);
-      this._nextChord += CHORD_DUR;
-      this._chordIdx += 1;
+    while (this._nextBar < horizon) {
+      this._scheduleBar(this._barIdx % JAZZ.bars, this._nextBar);
+      this._nextBar += BAR_DUR;
+      this._barIdx += 1;
     }
   }
 
-  _scheduleChord(idx, t0) {
-    const chord = CHORDS[idx];
-    for (const hz of chord.pad) this._pad(t0, hz, CHORD_DUR + 2.6);
-    this._bass(t0, chord.bass, CHORD_DUR);
-    this._melody(t0);
-    if (idx % 2 === 1) this._note(t0 + 6 * BEAT, 880.0, 0.013, "sine", 2.4);
+  _scheduleBar(idx, t0) {
+    const chords = JAZZ.progression[idx];
+    for (const [position, accent] of JAZZ.ride) {
+      this._ride(t0 + swingTime(position) * BEAT, 0.052 * accent);
+    }
+    for (const position of JAZZ.hats) {
+      this._hat(t0 + swingTime(position) * BEAT, 0.023);
+    }
+    for (const [position, length] of JAZZ.comp[JAZZ.compBars[idx]]) {
+      const start = t0 + swingTime(position) * BEAT;
+      const dur = (swingTime(position + length) - swingTime(position)) * BEAT;
+      const accent = position === 0.0 || position === 2.0 ? 1.0 : 0.8;
+      const chord = JAZZ.chords[chordAt(chords, position)];
+      for (const midi of chord.voicing) {
+        this._voice(start, midiHz(midi), dur, 0.040 * accent,
+          [[1, 1, 2.6], [2.002, 0.38, 3.9], [3.006, 0.14, 5.4]],
+          0.003, 1 / 28, 0.35, this._comp);
+      }
+    }
+    for (const [position, midi] of jazzBassLine(idx)) {
+      this._voice(t0 + swingTime(position) * BEAT, midiHz(midi),
+        0.92 * BEAT, 0.17, [[1, 1, 2.1], [2, 0.34, 3.2], [3, 0.10, 4.6]],
+        0.003, 1 / 20, 0.30, this._bass);
+    }
+    for (const [position, length, note] of JAZZ.melody[idx]) {
+      const start = t0 + swingTime(position) * BEAT;
+      const dur = (swingTime(position + length) - swingTime(position)) * BEAT;
+      this._voice(start, noteHz(note), dur, 0.125,
+        [[1, 1, 2.4], [4, 0.18, 4.4], [10, 0.05, 6.5]],
+        0.006, 1 / 14, 0.60, this._lead);
+    }
   }
 
-  /** Sustained pad voice: two slightly detuned sines beating against each
-   *  other, with a slow attack and release so chords melt into one another. */
-  _pad(t0, hz, dur) {
+  /** Partials of one struck tone: an attack, natural decay, then a release
+   *  starting at `dur` so notes ring and hand over to the next one cleanly. */
+  _voice(t, hz, dur, gain, partials, attack, releaseTc, tail, destination) {
     const ctx = this.sound.ctx;
-    const attack = 2.2, release = 2.6;
-    for (const detune of [0.9985, 1.0015]) {
+    for (const [ratio, amp, decay] of partials) {
       const osc = ctx.createOscillator();
       osc.type = "sine";
-      osc.frequency.value = hz * detune;
+      osc.frequency.value = hz * ratio;
       const env = ctx.createGain();
-      env.gain.setValueAtTime(0.0001, t0);
-      env.gain.linearRampToValueAtTime(0.05, t0 + attack);
-      env.gain.setValueAtTime(0.05, t0 + dur - release);
-      env.gain.linearRampToValueAtTime(0.0001, t0 + dur);
-      osc.connect(env).connect(this._gain);
-      osc.start(t0);
-      osc.stop(t0 + dur + 0.05);
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(Math.max(0.0001, gain * amp), t + attack);
+      env.gain.setTargetAtTime(0.0001, t + attack, 1 / decay);
+      env.gain.setTargetAtTime(0.0001, t + dur, releaseTc);
+      osc.connect(env).connect(destination);
+      osc.start(t);
+      osc.stop(t + dur + tail);
     }
   }
 
-  /** Bass root: a soft sine swelled under the pad. */
-  _bass(t0, hz, dur) {
+  /** One inharmonic partial of a cymbal's ping. */
+  _ping(t, hz, gain, decay, destination) {
     const ctx = this.sound.ctx;
     const osc = ctx.createOscillator();
     osc.type = "sine";
     osc.frequency.value = hz;
     const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t0);
-    env.gain.linearRampToValueAtTime(0.06, t0 + 0.6);
-    env.gain.setValueAtTime(0.06, t0 + dur - 1.4);
-    env.gain.linearRampToValueAtTime(0.0001, t0 + dur + 0.6);
-    osc.connect(env).connect(this._gain);
-    osc.start(t0);
-    osc.stop(t0 + dur + 0.7);
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(Math.max(0.0001, gain), t + 0.002);
+    env.gain.setTargetAtTime(0.0001, t + 0.002, 1 / decay);
+    osc.connect(env).connect(destination);
+    osc.start(t);
+    osc.stop(t + 0.28);
   }
 
-  /** Three jittered notes per chord, random-walking the scale so the melody
-   *  is never the same twice but always stays inside the harmony. */
-  _melody(t0) {
-    const rng = this._rng;
-    const slots = MELODY_SLOTS.slice();
-    const times = [];
-    for (let n = 0; n < 3; n++) {
-      const i = Math.floor(rng() * slots.length);
-      times.push(t0 + slots.splice(i, 1)[0] + (rng() - 0.5) * 0.3);
-    }
-    times.sort((a, b) => a - b);
-    let step = Math.floor(rng() * SCALE.length);
-    for (const t of times) {
-      step = Math.max(0, Math.min(SCALE.length - 1,
-        step + [-2, -1, -1, 0, 1, 1, 2][Math.floor(rng() * 7)]));
-      const hz = SCALE[step];
-      this._note(t, hz, 0.055, "triangle", 2.6 + rng() * 1.4);
-      if (rng() < 0.35) this._note(t, hz * 2, 0.016, "sine", 1.8);
-    }
-  }
-
-  /** One plucked-but-long note: quick attack, long exponential decay. */
-  _note(t, hz, gain, type, decay) {
+  /** Ride cymbal: a high-passed noise wash under three clustered partials. */
+  _ride(t, gain) {
     const ctx = this.sound.ctx;
-    const osc = ctx.createOscillator();
-    osc.type = type;
-    osc.frequency.value = hz;
+    const wash = ctx.createBufferSource();
+    wash.buffer = this.sound.synth.noiseBufferFor(0.56);
+    wash.loop = true;
+    const highpass = ctx.createBiquadFilter();
+    highpass.type = "highpass";
+    highpass.frequency.value = 5200;
+    highpass.Q.value = 0.7;
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(gain, t + 0.03);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
-    osc.connect(env).connect(this._gain);
-    osc.start(t);
-    osc.stop(t + decay + 0.05);
+    env.gain.linearRampToValueAtTime(gain * 0.16, t + 0.002);
+    env.gain.setTargetAtTime(0.0001, t + 0.002, 1 / 17);
+    wash.connect(highpass).connect(env).connect(this._drums);
+    wash.start(t, Math.random() * 0.4);
+    wash.stop(t + 0.45);
+    for (const [hz, amp, decay] of [[3180, 0.42, 24], [4670, 0.30, 29], [6890, 0.18, 35]]) {
+      this._ping(t, hz, gain * amp, decay, this._drums);
+    }
+  }
+
+  /** Short, bright closed hi-hat pedal. */
+  _hat(t, gain) {
+    const ctx = this.sound.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.sound.synth.noiseBufferFor(0.56);
+    src.loop = true;
+    const highpass = ctx.createBiquadFilter();
+    highpass.type = "highpass";
+    highpass.frequency.value = 7000;
+    highpass.Q.value = 0.7;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(gain * 0.55, t + 0.002);
+    env.gain.setTargetAtTime(0.0001, t + 0.002, 1 / 55);
+    src.connect(highpass).connect(env).connect(this._drums);
+    src.start(t, Math.random() * 0.4);
+    src.stop(t + 0.18);
   }
 }
 

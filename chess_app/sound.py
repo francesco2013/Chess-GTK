@@ -1,7 +1,7 @@
 """Sound for the desktop build, generated rather than shipped.
 
 Every cue is synthesised once into a 44.1 kHz mono WAV in the app's state
-directory (the ambient soundtrack at 22.05 kHz) and then handed to whatever
+directory (the jazz soundtrack at 22.05 kHz) and then handed to whatever
 audio player the system already has. Nothing is downloaded, no asset files
 live in the repository, and if no player is installed the game simply runs
 silently — sound is never a hard dependency.
@@ -168,129 +168,480 @@ def write_wav(path: str, samples, rate: int = SAMPLE_RATE) -> None:
         fh.writeframes(data.tobytes())
 
 
+def _write_wav_atomic(path: str, samples, rate: int = SAMPLE_RATE) -> None:
+    """Write next to the target and rename into place, so an interrupted
+    render (or a prewarm racing a player) never leaves a half-written file."""
+    temporary = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        write_wav(temporary, samples, rate=rate)
+        os.replace(temporary, path)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
 # ------------------------------------------------------------------- music ---
-# The ambient soundtrack the browser build plays too: a slow D-minor wash
-# (Dm - Bb - F - C at 60 bpm) of detuned pads, a soft bass root and a sparse
-# melody wandering the D natural minor scale. Rendered once at 22.05 kHz —
-# plenty for sustained tones, and cheap enough for pure Python — stitched
-# from four crossfaded copies into a couple of minutes the player loops.
+# "Ivory Avenue" — an original, happy 32-bar AABA swing tune in C major.
+# The same arrangement is played live by the browser build (web/js/audio.js):
+#
+#   * tempo 120 bpm, with the eighth notes swung onto a triplet grid
+#   * piano comping through rootless jazz voicings (maj9, m9, 13, ...)
+#   * an upright-style walking bass that approaches every new root by a
+#     semitone
+#   * ride cymbal and hi-hat pedal for the classic "ding, ding-a-ding" pulse
+#   * a vibraphone playing the head, with a bridge that visits F#dim7
+#
+# The desktop build renders it once into a 22.05 kHz WAV and loops that file;
+# the browser schedules the same bars with the Web Audio API. Nothing is
+# sampled or downloaded.
 
+MUSIC_TITLE = "Ivory Avenue"
 MUSIC_RATE = 22050
-MUSIC_BEAT = 1.0                        # 60 bpm
-MUSIC_CHORD_BEATS = 8
-MUSIC_CHORD_DUR = MUSIC_CHORD_BEATS * MUSIC_BEAT
-MUSIC_PHRASE_DUR = MUSIC_CHORD_DUR * 4  # one pass of the progression
-MUSIC_LOOPS = 4
-MUSIC_XFADE = 5.0
+MUSIC_BPM = 120.0
+MUSIC_BEAT = 60.0 / MUSIC_BPM
+MUSIC_BAR_BEATS = 4.0
+MUSIC_BARS = 32
+MUSIC_PHRASE_DUR = MUSIC_BARS * MUSIC_BAR_BEATS * MUSIC_BEAT
+MUSIC_LOOPS = 2
+MUSIC_XFADE = 4.0                       # default seam blend for assemble_loops
+MUSIC_TAIL = 1.0                        # ringing tails folded onto the next pass
+MUSIC_START_FADE = 0.01
+MUSIC_END_FADE = 1.0
+MUSIC_SWING = 2.0 / 3.0                # length of the first swung eighth
+MUSIC_PEAK = 0.85                       # final headroom, safely below clipping
 MUSIC_MIN_RESTART = 5.0                 # a player that dies faster is given up on
+MUSIC_FILE = "music-jazz.wav"           # bumping the name retires old caches
 
-MUSIC_CHORDS = (
-    ((146.83, 174.61, 220.00, 293.66), 73.42),   # D minor
-    ((116.54, 146.83, 174.61, 233.08), 58.27),   # B-flat
-    ((174.61, 220.00, 261.63), 87.31),           # F
-    ((130.81, 164.81, 196.00), 65.41),           # C
+# root: bass MIDI note; third/fifth/seventh: semitones above it; voicing:
+# the piano's rootless right hand (MIDI notes, comfortable middle register).
+MUSIC_CHORDS = {
+    "Cmaj7": {"root": 36, "third": 4, "fifth": 7, "seventh": 11,
+              "voicing": (64, 67, 71, 74)},                    # E G B D
+    "Am7": {"root": 33, "third": 3, "fifth": 7, "seventh": 10,
+            "voicing": (67, 72, 76)},                          # G C E
+    "Dm7": {"root": 38, "third": 3, "fifth": 7, "seventh": 10,
+            "voicing": (65, 69, 72, 76)},                      # F A C E
+    "G7": {"root": 43, "third": 4, "fifth": 7, "seventh": 10,
+           "voicing": (65, 69, 71, 76)},                       # F A B E
+    "Em7": {"root": 40, "third": 3, "fifth": 7, "seventh": 10,
+            "voicing": (67, 71, 74, 78)},                      # G B D F#
+    "A7": {"root": 33, "third": 4, "fifth": 7, "seventh": 10,
+           "voicing": (67, 71, 73, 76)},                       # G B C# E
+    "Fmaj7": {"root": 41, "third": 4, "fifth": 7, "seventh": 11,
+              "voicing": (64, 67, 69, 72)},                    # E G A C
+    "F#dim7": {"root": 42, "third": 3, "fifth": 6, "seventh": 9,
+               "voicing": (66, 69, 72, 75)},                   # F# A C Eb
+}
+
+# One bar per entry; two names split the bar into two-beat chords.
+# A A' | B | A, with a ii-V turnaround into the top of the loop.
+MUSIC_PROGRESSION = (
+    ("Cmaj7",), ("Am7",), ("Dm7",), ("G7",),
+    ("Em7",), ("A7",), ("Dm7",), ("G7",),
+    ("Cmaj7",), ("Am7",), ("Dm7",), ("G7",),
+    ("Em7", "A7"), ("Dm7", "G7"), ("Cmaj7",), ("Cmaj7",),
+    ("Fmaj7",), ("F#dim7",), ("Cmaj7",), ("A7",),
+    ("Dm7",), ("G7",), ("Em7", "A7"), ("Dm7", "G7"),
+    ("Cmaj7",), ("Am7",), ("Dm7",), ("G7",),
+    ("Em7", "A7"), ("Dm7", "G7"), ("Cmaj7",), ("Dm7", "G7"),
 )
-MUSIC_SCALE = (293.66, 329.63, 349.23, 392.00,
-               440.00, 466.16, 523.25, 587.33)   # D natural minor, D4..D5
-MUSIC_SLOTS = (0.5, 2.0, 3.5, 5.0, 6.5)          # beats within a chord
+
+# The vibraphone head, written in straight eighth-note positions (beats
+# within the bar, length in beats, note name). _swing() turns the eighths
+# into the lopsided feel once the time comes to render them.
+MUSIC_MELODY = (
+    # A
+    ((0.0, 0.5, "E5"), (0.5, 0.5, "G5"), (1.0, 1.5, "B5"),
+     (2.5, 0.5, "A5"), (3.0, 1.0, "G5")),
+    ((0.0, 0.5, "E5"), (0.5, 0.5, "C5"), (1.0, 1.0, "A4"),
+     (2.0, 0.5, "C5"), (2.5, 0.5, "E5"), (3.0, 1.0, "G5")),
+    ((0.0, 0.5, "F5"), (0.5, 0.5, "E5"), (1.0, 1.0, "D5"),
+     (2.0, 0.5, "A4"), (2.5, 0.5, "C5"), (3.0, 1.0, "D5")),
+    ((0.0, 1.0, "B4"), (1.0, 0.5, "D5"), (1.5, 0.5, "F5"),
+     (2.0, 1.0, "E5"), (3.0, 1.0, "D5")),
+    ((0.0, 0.5, "G5"), (0.5, 0.5, "E5"), (1.0, 1.0, "B4"),
+     (2.0, 0.5, "D5"), (2.5, 0.5, "E5"), (3.0, 1.0, "G5")),
+    ((0.0, 0.5, "E5"), (0.5, 0.5, "C#5"), (1.0, 1.5, "A4"),
+     (2.5, 0.5, "C#5"), (3.0, 1.0, "E5")),
+    ((0.0, 1.0, "F5"), (1.0, 0.5, "D5"), (1.5, 0.5, "E5"),
+     (2.0, 1.0, "F5"), (3.0, 0.5, "E5"), (3.5, 0.5, "C5")),
+    ((0.0, 1.5, "D5"), (1.5, 0.5, "B4"), (2.0, 0.5, "G4"),
+     (2.5, 0.5, "A4"), (3.0, 0.5, "B4"), (3.5, 0.5, "D5")),
+    # A' (same opening, a new answer)
+    ((0.0, 0.5, "E5"), (0.5, 0.5, "G5"), (1.0, 1.5, "B5"),
+     (2.5, 0.5, "A5"), (3.0, 1.0, "G5")),
+    ((0.0, 0.5, "E5"), (0.5, 0.5, "C5"), (1.0, 1.0, "A4"),
+     (2.0, 0.5, "C5"), (2.5, 0.5, "E5"), (3.0, 1.0, "G5")),
+    ((0.0, 1.0, "A4"), (1.0, 0.5, "C5"), (1.5, 0.5, "D5"),
+     (2.0, 0.5, "F5"), (2.5, 0.5, "E5"), (3.0, 1.0, "D5")),
+    ((0.0, 1.0, "B4"), (1.0, 0.5, "D5"), (1.5, 0.5, "F5"),
+     (2.0, 1.0, "G5"), (3.0, 0.5, "F5"), (3.5, 0.5, "D5")),
+    ((0.0, 0.5, "E5"), (0.5, 0.5, "G5"), (1.0, 1.0, "B5"),
+     (2.0, 0.5, "A5"), (2.5, 0.5, "G5"), (3.0, 1.0, "E5")),
+    ((0.0, 0.5, "C#5"), (0.5, 0.5, "E5"), (1.0, 1.0, "G5"),
+     (2.0, 0.5, "E5"), (2.5, 0.5, "C#5"), (3.0, 1.0, "A4")),
+    ((0.0, 0.5, "E5"), (0.5, 0.5, "G5"), (1.0, 0.5, "A5"),
+     (1.5, 0.5, "G5"), (2.0, 1.0, "E5"), (3.0, 1.0, "C5")),
+    ((3.0, 0.5, "G5"), (3.5, 0.5, "A5")),          # pickup into the bridge
+    # B
+    ((0.0, 1.0, "C6"), (1.0, 0.5, "A5"), (1.5, 0.5, "G5"),
+     (2.0, 1.5, "A5"), (3.5, 0.5, "C6")),
+    ((0.0, 0.5, "F#5"), (0.5, 0.5, "A5"), (1.0, 1.0, "C6"),
+     (2.0, 0.5, "A5"), (2.5, 0.5, "F#5"), (3.0, 1.0, "D5")),
+    ((0.0, 0.5, "E5"), (0.5, 0.5, "G5"), (1.0, 1.5, "B5"),
+     (2.5, 0.5, "A5"), (3.0, 1.0, "G5")),
+    ((0.0, 1.0, "E5"), (1.0, 0.5, "C#5"), (1.5, 0.5, "E5"),
+     (2.0, 1.0, "G5"), (3.0, 1.0, "E5")),
+    ((0.0, 0.5, "F5"), (0.5, 0.5, "G5"), (1.0, 1.0, "A5"),
+     (2.0, 0.5, "F5"), (2.5, 0.5, "E5"), (3.0, 1.0, "D5")),
+    ((0.0, 1.0, "B4"), (1.0, 0.5, "D5"), (1.5, 0.5, "F5"),
+     (2.0, 1.0, "E5"), (3.0, 1.0, "D5")),
+    ((0.0, 0.5, "E5"), (0.5, 0.5, "G5"), (1.0, 1.0, "B5"),
+     (2.0, 0.5, "C#5"), (2.5, 0.5, "E5"), (3.0, 1.0, "G5")),
+    ((0.0, 1.0, "F5"), (1.0, 0.5, "E5"), (1.5, 0.5, "D5"),
+     (2.0, 1.0, "B4"), (3.0, 0.5, "D5"), (3.5, 0.5, "F5")),
+    # A (home, with a turnaround that leads back to the top)
+    ((0.0, 0.5, "E5"), (0.5, 0.5, "G5"), (1.0, 1.5, "B5"),
+     (2.5, 0.5, "A5"), (3.0, 1.0, "G5")),
+    ((0.0, 0.5, "E5"), (0.5, 0.5, "C5"), (1.0, 0.5, "A4"),
+     (1.5, 0.5, "C5"), (2.0, 0.5, "E5"), (2.5, 0.5, "G5"),
+     (3.0, 1.0, "E5")),
+    ((0.0, 0.5, "F5"), (0.5, 0.5, "E5"), (1.0, 1.0, "D5"),
+     (2.0, 0.5, "A4"), (2.5, 0.5, "C5"), (3.0, 1.0, "D5")),
+    ((0.0, 1.0, "B4"), (1.0, 0.5, "D5"), (1.5, 0.5, "F5"),
+     (2.0, 1.0, "E5"), (3.0, 1.0, "D5")),
+    ((0.0, 0.5, "G5"), (0.5, 0.5, "E5"), (1.0, 1.0, "B4"),
+     (2.0, 0.5, "D5"), (2.5, 0.5, "C#5"), (3.0, 1.0, "A4")),
+    ((0.0, 1.0, "D5"), (1.0, 0.5, "F5"), (1.5, 0.5, "A5"),
+     (2.0, 0.5, "G5"), (2.5, 0.5, "F5"), (3.0, 1.0, "D5")),
+    ((0.0, 2.0, "E5"), (2.0, 1.0, "G5"), (3.0, 1.0, "C5")),
+    ((0.0, 1.0, "A4"), (1.0, 0.5, "C5"), (1.5, 0.5, "D5"),
+     (2.0, 0.5, "F5"), (2.5, 0.5, "E5"), (3.0, 1.0, "D5")),
+)
+
+# Piano comping rhythms (beat, length in beats) and the pattern chosen for
+# each of the 32 bars. Syncopated, but never so busy that the head gets lost.
+MUSIC_COMP = (
+    ((0.0, 0.75), (1.5, 0.4), (3.0, 0.8)),
+    ((0.0, 1.0), (2.0, 0.5), (3.0, 0.75)),
+    ((0.5, 0.5), (1.5, 0.75), (2.5, 0.4), (3.5, 0.4)),
+    ((0.0, 0.5), (1.0, 0.75), (2.5, 0.5), (3.5, 0.4)),
+    ((0.0, 1.5), (2.5, 0.5), (3.5, 0.4)),
+    ((0.0, 0.5), (1.5, 0.5), (2.0, 0.75), (3.5, 0.4)),
+    ((1.0, 0.75), (2.5, 0.5), (3.0, 0.75)),
+    ((0.0, 0.75), (2.5, 0.75)),
+)
+MUSIC_COMP_BARS = (
+    0, 2, 1, 3, 0, 2, 1, 4,                # A
+    2, 0, 4, 3, 1, 2, 5, 4,                # A'
+    0, 1, 2, 3, 4, 5, 6, 7,                # B
+    0, 2, 1, 3, 0, 2, 6, 7,                # A / turnaround
+)
+
+# The swing ride pattern: quarter notes with the second eighth thrown in
+# after beats two and four. Hi-hat pedal marks the backbeat.
+MUSIC_RIDE = ((0.0, 1.0), (1.0, 0.78), (1.5, 0.58),
+              (2.0, 0.9), (3.0, 0.78), (3.5, 0.58))
+MUSIC_HATS = (1.0, 3.0)
+
+_NOTE_SEMITONES = {
+    "C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4, "F": 5,
+    "F#": 6, "Gb": 6, "G": 7, "G#": 8, "Ab": 8, "A": 9, "A#": 10, "Bb": 10,
+    "B": 11,
+}
 
 
-def _add_sustained(buf, rate, start, dur, hz, gain, attack, release,
-                   detunes=(1.0,)):
-    """A held tone with a slow attack and release; several slightly detuned
-    voices beat against each other, which is what gives a pad its warmth."""
-    i0 = int(start * rate)
-    count = int(dur * rate)
-    n = len(buf)
-    for detune in detunes:
-        w = 2.0 * math.pi * hz * detune / rate
-        phase = w
-        for i in range(count):
-            t = i / rate
-            if t < attack:
-                env = t / attack
-            elif t > dur - release:
-                env = max(0.0, (dur - t) / release)
-            else:
-                env = 1.0
-            idx = i0 + i
-            if 0 <= idx < n:
-                buf[idx] += math.sin(phase) * env * gain
-            phase += w
+def _swing(beat: float) -> float:
+    """Map a straight score position (in beats) onto a swing triplet grid.
+
+    An eighth on the half-beat is delayed to two thirds of the beat, and the
+    next eighth is shortened to fit; everything on a quarter-note stays put.
+    """
+    whole = math.floor(beat + 1e-9)
+    frac = beat - whole
+    if frac < 0.5:
+        return whole + frac * (4.0 / 3.0)
+    return whole + 2.0 / 3.0 + (frac - 0.5) * (2.0 / 3.0)
 
 
-def _add_music_note(buf, rate, start, hz, gain, decay, shape="triangle"):
-    """One plucked-but-long note: quick attack, long exponential decay."""
-    i0 = int(start * rate)
-    count = int((decay + 0.6) * rate)
-    n = len(buf)
-    w = 2.0 * math.pi * hz / rate
-    phase = 0.0
-    for i in range(count):
-        t = i / rate
-        env = math.exp(-decay * t) * min(1.0, t / 0.03)
-        if shape == "triangle":
-            value = 2.0 * abs(2.0 * ((phase / (2 * math.pi)) % 1.0) - 1.0) - 1.0
-        else:
-            value = math.sin(phase)
-        idx = i0 + i
-        if 0 <= idx < n:
-            buf[idx] += value * env * gain
-        phase += w
+def _midi_hz(midi: int) -> float:
+    return 440.0 * (2.0 ** ((midi - 69) / 12.0))
 
 
-def _music_melody(rng):
-    """Three jittered slots per chord; the notes random-walk the scale so the
-    melody is never the same twice but always stays inside the harmony."""
-    slots = list(MUSIC_SLOTS)
+def _note_hz(name: str) -> float:
+    """'F#5' -> frequency in Hz (A4 = 440)."""
+    if len(name) > 2 and name[1] in "#b":
+        pitch, octave = name[:2], int(name[2:])
+    else:
+        pitch, octave = name[0], int(name[1:])
+    midi = 12 * (octave + 1) + _NOTE_SEMITONES[pitch]
+    return _midi_hz(midi)
+
+
+def _bar_segments(chords):
+    """[(chord, start beat, beats)] for a bar of one or two chords."""
+    if len(chords) == 1:
+        return ((chords[0], 0.0, MUSIC_BAR_BEATS),)
+    return tuple((name, MUSIC_BAR_BEATS * i / len(chords),
+                  MUSIC_BAR_BEATS / len(chords))
+                 for i, name in enumerate(chords))
+
+
+def _chord_at(chords, position: float) -> str:
+    for name, start, beats in _bar_segments(chords):
+        if start <= position < start + beats:
+            return name
+    return _bar_segments(chords)[-1][0]
+
+
+def _approach(root: int, target: int) -> int:
+    """The chromatic neighbour of the next root that is closest to this one."""
+    below, above = target - 1, target + 1
+    return below if abs(below - root) <= abs(above - root) else above
+
+
+def _bass_line(bar_idx: int):
+    """Four quarter notes of walking bass, always leading somewhere."""
+    chords = MUSIC_PROGRESSION[bar_idx]
+    segments = _bar_segments(chords)
+    following = MUSIC_PROGRESSION[(bar_idx + 1) % MUSIC_BARS][0]
     notes = []
-    step = int(rng() * len(MUSIC_SCALE))
-    for _ in range(3):
-        i = int(rng() * len(slots))
-        slot = slots.pop(i) + (rng() - 0.5) * 0.3
-        step = max(0, min(len(MUSIC_SCALE) - 1,
-                          step + (-2, -1, -1, 0, 1, 1, 2)[int(rng() * 7)]))
-        notes.append((slot, MUSIC_SCALE[step], 2.6 + rng() * 1.4, rng() < 0.35))
-    notes.sort()
-    return notes
+    for i, (name, start, beats) in enumerate(segments):
+        chord = MUSIC_CHORDS[name]
+        root = chord["root"]
+        next_name = (segments[i + 1][0] if i + 1 < len(segments) else following)
+        next_root = MUSIC_CHORDS[next_name]["root"]
+        if beats >= MUSIC_BAR_BEATS:
+            middle = ((chord["third"], chord["fifth"]) if bar_idx % 2 == 0
+                      else (chord["fifth"], chord["third"]))
+            notes.extend(((start, root), (start + 1, root + middle[0]),
+                          (start + 2, root + middle[1]),
+                          (start + 3, _approach(root, next_root))))
+        else:
+            notes.extend(((start, root), (start + beats / 2,
+                                          _approach(root, next_root))))
+    return tuple(notes)
+
+
+def _add_vibraphone(buf, rate, start, dur, hz, gain):
+    """A vibraphone bar: a quick mallet strike, a long ring and the motor's
+    gentle tremolo. Partials are the bar's 1 : 4 : 10 overtones."""
+    i0 = int(start * rate)
+    if i0 >= len(buf):
+        return
+    count = int((dur + 0.5) * rate)
+    limit = min(count, len(buf) - i0)
+    w1 = math.tau * hz / rate
+    w4, w10 = 4.0 * w1, 10.0 * w1
+    p1 = p4 = p10 = 0.0
+    decay = 2.4
+    for i in range(limit):
+        t = i / rate
+        attack = min(1.0, t / 0.006)
+        out = math.sin(p1) * math.exp(-decay * t)
+        out += 0.18 * math.sin(p4) * math.exp(-4.4 * t)
+        out += 0.05 * math.sin(p10) * math.exp(-6.5 * t)
+        out *= attack
+        if t > dur:
+            out *= math.exp(-14.0 * (t - dur))
+        out *= 1.0 + 0.07 * math.sin(math.tau * 4.8 * t)
+        buf[i0 + i] += out * gain
+        p1 += w1
+        p4 += w4
+        p10 += w10
+
+
+def _add_piano_note(buf, rate, start, dur, hz, gain):
+    """A warm, slightly inharmonic piano tone with a fast hammer attack."""
+    i0 = int(start * rate)
+    if i0 >= len(buf):
+        return
+    count = int((dur + 0.16) * rate)
+    limit = min(count, len(buf) - i0)
+    w1 = math.tau * hz / rate
+    w2, w3 = 2.002 * w1, 3.006 * w1
+    p1 = p2 = p3 = 0.0
+    for i in range(limit):
+        t = i / rate
+        attack = 1.0 - math.exp(-400.0 * t)
+        out = math.sin(p1) * math.exp(-2.6 * t)
+        out += 0.38 * math.sin(p2) * math.exp(-3.9 * t)
+        out += 0.14 * math.sin(p3) * math.exp(-5.4 * t)
+        out *= attack
+        if t > dur:
+            out *= math.exp(-28.0 * (t - dur))
+        buf[i0 + i] += out * gain
+        p1 += w1
+        p2 += w2
+        p3 += w3
+
+
+def _add_bass_note(buf, rate, start, dur, hz, gain):
+    """Plucked upright bass: a strong fundamental and a short finger noise."""
+    i0 = int(start * rate)
+    if i0 >= len(buf):
+        return
+    count = int((dur + 0.12) * rate)
+    limit = min(count, len(buf) - i0)
+    w1 = math.tau * hz / rate
+    w2, w3 = 2.0 * w1, 3.0 * w1
+    p1 = p2 = p3 = 0.0
+    for i in range(limit):
+        t = i / rate
+        attack = 1.0 - math.exp(-350.0 * t)
+        out = math.sin(p1) * math.exp(-2.1 * t)
+        out += 0.34 * math.sin(p2) * math.exp(-3.2 * t)
+        out += 0.10 * math.sin(p3) * math.exp(-4.6 * t)
+        out *= attack
+        if t > dur:
+            out *= math.exp(-20.0 * (t - dur))
+        buf[i0 + i] += out * gain
+        p1 += w1
+        p2 += w2
+        p3 += w3
+
+
+def _add_ride(buf, rate, start, gain, seed):
+    """Ride cymbal: a bright wash of high-passed noise under an inharmonic
+    'ping' made of three clustered partials."""
+    i0 = int(start * rate)
+    if i0 >= len(buf):
+        return
+    count = int(0.36 * rate)
+    limit = min(count, len(buf) - i0)
+    rnd = _lcg(seed)
+    w1 = math.tau * 3180.0 / rate
+    w2 = math.tau * 4670.0 / rate
+    w3 = math.tau * 6890.0 / rate
+    p1 = p2 = p3 = 0.0
+    previous = 0.0
+    for i in range(limit):
+        t = i / rate
+        noise = rnd() * 2.0 - 1.0
+        wash = noise - previous               # one-zero high-pass
+        previous = noise
+        attack = 1.0 - math.exp(-1600.0 * t)
+        ping = (0.42 * math.sin(p1) * math.exp(-24.0 * t)
+                + 0.30 * math.sin(p2) * math.exp(-29.0 * t)
+                + 0.18 * math.sin(p3) * math.exp(-35.0 * t))
+        wash *= 0.16 * math.exp(-17.0 * t)
+        buf[i0 + i] += (ping + wash) * attack * gain
+        p1 += w1
+        p2 += w2
+        p3 += w3
+
+
+def _add_hat(buf, rate, start, gain, seed):
+    """Short, bright closed hi-hat pedal."""
+    i0 = int(start * rate)
+    if i0 >= len(buf):
+        return
+    count = int(0.12 * rate)
+    limit = min(count, len(buf) - i0)
+    rnd = _lcg(seed)
+    previous = 0.0
+    for i in range(limit):
+        t = i / rate
+        noise = rnd() * 2.0 - 1.0
+        high = noise - previous
+        previous = noise
+        env = (1.0 - math.exp(-2500.0 * t)) * math.exp(-55.0 * t)
+        buf[i0 + i] += high * env * gain
+
+
+def _render_music_buffer(seed: int, total_dur: float):
+    """All notes whose attacks fall within `total_dur`, without normalising."""
+    total = int(total_dur * MUSIC_RATE)
+    buf = [0.0] * total
+    for bar_idx in range(MUSIC_BARS):
+        bar_start = bar_idx * MUSIC_BAR_BEATS * MUSIC_BEAT
+        if bar_start >= total_dur:
+            break
+        chords = MUSIC_PROGRESSION[bar_idx]
+
+        # -- rhythm section ------------------------------------------------- #
+        for hit, (position, accent) in enumerate(MUSIC_RIDE):
+            start = bar_start + _swing(position) * MUSIC_BEAT
+            if start >= total_dur:
+                continue
+            _add_ride(buf, MUSIC_RATE, start, 0.052 * accent,
+                      seed + bar_idx * 131 + hit * 17)
+        for hit, position in enumerate(MUSIC_HATS):
+            start = bar_start + _swing(position) * MUSIC_BEAT
+            if start >= total_dur:
+                continue
+            _add_hat(buf, MUSIC_RATE, start, 0.023,
+                     seed + 7919 + bar_idx * 131 + hit * 29)
+
+        # -- piano comping --------------------------------------------------- #
+        for hit, (position, length) in enumerate(MUSIC_COMP[MUSIC_COMP_BARS[bar_idx]]):
+            start = bar_start + _swing(position) * MUSIC_BEAT
+            if start >= total_dur:
+                continue
+            dur = (_swing(position + length) - _swing(position)) * MUSIC_BEAT
+            accent = 1.0 if position in (0.0, 2.0) else 0.8
+            chord = MUSIC_CHORDS[_chord_at(chords, position)]
+            for midi in chord["voicing"]:
+                _add_piano_note(buf, MUSIC_RATE, start, dur, _midi_hz(midi),
+                                0.040 * accent)
+
+        # -- walking bass ---------------------------------------------------- #
+        for position, midi in _bass_line(bar_idx):
+            start = bar_start + _swing(position) * MUSIC_BEAT
+            if start >= total_dur:
+                continue
+            _add_bass_note(buf, MUSIC_RATE, start, 0.92 * MUSIC_BEAT,
+                           _midi_hz(midi), 0.17)
+
+        # -- vibraphone head ------------------------------------------------- #
+        for position, length, note in MUSIC_MELODY[bar_idx]:
+            start = bar_start + _swing(position) * MUSIC_BEAT
+            if start >= total_dur:
+                continue
+            dur = (_swing(position + length) - _swing(position)) * MUSIC_BEAT
+            _add_vibraphone(buf, MUSIC_RATE, start, dur, _note_hz(note), 0.125)
+
+    return buf
+
+
+def _normalise_music(buf):
+    peak = max(abs(v) for v in buf) if buf else 0.0
+    if peak > 1e-9:
+        scale = MUSIC_PEAK / peak
+        buf = [v * scale for v in buf]
+    return buf
 
 
 def render_music_phrase(seed: int = 0x5EED, duration: float | None = None):
-    """One pass of the progression as a float buffer, peak-normalised.
+    """One pass of the 32-bar tune as a float buffer.
 
     `duration` renders only the first N seconds — the test suite uses it to
     keep its checks fast; the soundtrack itself always uses the full phrase.
     """
     total_dur = (MUSIC_PHRASE_DUR if duration is None
-                 else min(duration, MUSIC_PHRASE_DUR))
-    total = int(total_dur * MUSIC_RATE)
-    buf = [0.0] * total
-    rng = _lcg(seed)
-    for idx, (pad, bass) in enumerate(MUSIC_CHORDS):
-        t0 = idx * MUSIC_CHORD_DUR
-        if t0 >= total_dur:
-            break
-        for hz in pad:
-            _add_sustained(buf, MUSIC_RATE, t0, MUSIC_CHORD_DUR + 2.6, hz,
-                           0.05, 2.2, 2.6, detunes=(0.9985, 1.0015))
-        _add_sustained(buf, MUSIC_RATE, t0, MUSIC_CHORD_DUR, bass,
-                       0.06, 0.6, 1.4)
-        for slot, hz, decay, octave in _music_melody(rng):
-            start = t0 + slot
-            if start >= total_dur:
-                continue
-            _add_music_note(buf, MUSIC_RATE, start, hz, 0.055, decay)
-            if octave:
-                _add_music_note(buf, MUSIC_RATE, start, hz * 2, 0.016,
-                                decay * 0.7, "sine")
-        if idx % 2 == 1:                     # a high shimmer on the odd chords
-            _add_music_note(buf, MUSIC_RATE, t0 + 6 * MUSIC_BEAT, 880.0,
-                            0.013, 2.4, "sine")
-    peak = max(1e-9, max(abs(v) for v in buf))
-    if peak > 0.9:
-        scale = 0.9 / peak
-        buf = [v * scale for v in buf]
-    return buf
+                 else min(max(0.0, duration), MUSIC_PHRASE_DUR))
+    return _normalise_music(_render_music_buffer(seed, total_dur))
+
+
+def _fold_loop_tail(buffer, cycle_len: int):
+    """Wrap a cycle's ringing tail (everything past `cycle_len`) onto its
+    first samples, so ending and starting the loop is one continuous phrase."""
+    out = list(buffer[:cycle_len])
+    for i, value in enumerate(buffer[cycle_len:cycle_len * 2]):
+        out[i] += value
+    return out
+
+
+def render_music_cycle(seed: int = 0x5EED):
+    """One seamless 64-second pass: the final notes' tails are folded back
+    onto the top of the tune, exactly as the browser scheduler lets them ring
+    across the loop boundary."""
+    cycle_len = int(MUSIC_PHRASE_DUR * MUSIC_RATE)
+    rendered = _render_music_buffer(seed, MUSIC_PHRASE_DUR + MUSIC_TAIL)
+    return _normalise_music(_fold_loop_tail(rendered, cycle_len))
 
 
 def assemble_loops(phrase, loops: int = MUSIC_LOOPS, xfade: float = MUSIC_XFADE):
@@ -318,9 +669,21 @@ def assemble_loops(phrase, loops: int = MUSIC_LOOPS, xfade: float = MUSIC_XFADE)
 
 
 def render_music(seed: int = 0x5EED, loops: int = MUSIC_LOOPS,
-                 xfade: float = MUSIC_XFADE):
-    """The full loopable soundtrack buffer."""
-    return assemble_loops(render_music_phrase(seed), loops, xfade)
+                 end_fade: float = MUSIC_END_FADE):
+    """The full soundtrack file: whole seamless cycles back to back. Only
+    the two outer edges of the file are faded — the joins between cycles (and
+    the wrapped tails) stay exact, so the phrase repeats without smearing."""
+    cycle = render_music_cycle(seed)
+    out = cycle * loops
+    intro = min(int(MUSIC_START_FADE * MUSIC_RATE), len(out) // 2)
+    if intro > 0:
+        for i in range(intro):
+            out[i] *= i / intro
+    fade = min(int(end_fade * MUSIC_RATE), len(out) // 2)
+    if fade > 0:
+        for i in range(fade):
+            out[len(out) - fade + i] *= (fade - i) / fade
+    return out
 
 
 # --------------------------------------------------------------------- player -
@@ -388,14 +751,13 @@ class Sound:
             cached = self._files.get(kind)
             if cached and os.path.exists(cached):
                 return cached
-        os.makedirs(self.cue_dir, exist_ok=True)
-        path = self._path_for(kind)
-        if not os.path.exists(path):
-            write_wav(path, render_cue(kind))
-            log.debug("rendered sound cue %s", kind)
-        with self._lock:
+            os.makedirs(self.cue_dir, exist_ok=True)
+            path = self._path_for(kind)
+            if not os.path.exists(path):
+                _write_wav_atomic(path, render_cue(kind))
+                log.debug("rendered sound cue %s", kind)
             self._files[kind] = path
-        return path
+            return path
 
     def _prepare_all(self) -> None:
         """Render every cue up front so the first move is not delayed."""
@@ -458,21 +820,23 @@ class Sound:
 
 
 class Music:
-    """The ambient soundtrack: rendered once, then looped in the background.
+    """The happy jazz soundtrack: rendered once, then looped in the background.
 
-    Like the cues, nothing is shipped: the first run synthesises a couple of
-    minutes of slow D-minor pads into a WAV in the state directory (a few
-    seconds of CPU, cached afterwards) and hands it to the system player. A
-    watchdog keeps the player going for as long as music is enabled; a player
-    that dies immediately is given up on rather than respawned in a tight
-    loop. With no player installed the game simply stays silent.
+    Like the cues, nothing is shipped: the first run synthesises "Ivory
+    Avenue" — a 32-bar, 120 bpm swing tune — into a WAV in the state directory
+    (a few seconds of CPU, cached afterwards) and hands it to the system
+    player. The cached filename is versioned, so an older ambient soundtrack
+    left behind by a previous release is never replayed. A watchdog keeps the
+    player going for as long as music is enabled; a player that dies
+    immediately is given up on rather than respawned in a tight loop. With no
+    player installed the game simply stays silent.
     """
 
     def __init__(self, sound: Sound, enabled: bool = True,
                  state_dir: str | None = None):
         self.sound = sound
         self.state_dir = state_dir or sound.state_dir
-        self.path = os.path.join(self.state_dir, "sounds", "music.wav")
+        self.path = os.path.join(self.state_dir, "sounds", MUSIC_FILE)
         self.enabled = enabled
         self.playing = False
         self._thread: threading.Thread | None = None
@@ -506,10 +870,10 @@ class Music:
     def _run(self) -> None:
         try:
             if not os.path.exists(self.path):
-                log.info("rendering the soundtrack (first run)…")
+                log.info("rendering the soundtrack %r (first run)…", MUSIC_TITLE)
                 samples = render_music()
                 os.makedirs(os.path.dirname(self.path), exist_ok=True)
-                write_wav(self.path, samples, rate=MUSIC_RATE)
+                _write_wav_atomic(self.path, samples, rate=MUSIC_RATE)
         except Exception as exc:                      # never break the game
             log.warning("could not render the soundtrack: %s", exc)
             return

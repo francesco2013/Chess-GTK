@@ -36,6 +36,11 @@ still included as the **Classic** theme — see [Themes](#themes).
   on castling), legal-move beads, capture rings, last-move wash, a breathing
   check halo, promotion picker, undo that never strands the engine, cursor
   feedback, and keyboard shortcuts.
+- **Happy jazz soundtrack.** Both builds loop **"Ivory Avenue"**, an original
+  32-bar AABA swing tune in C major: swung piano comping, a walking bass, ride
+  cymbal and hi-hat pedal, and a vibraphone lead. It is synthesised at runtime
+  (no audio files), loops forever, and has its own Music toggle — see
+  [Sound](#sound).
 
 ## Themes
 
@@ -169,7 +174,7 @@ diverged.
 |---|---|---|
 | Rules / engine | `chess_app/chesslib.py`, `ai.py` | `web/js/chess.js`, `ai.js` (port) |
 | Scene / artwork | `ui.py`, `art.py` (Cairo) | `web/js/scene3d.js` + `web/assets/pieces.glb` (Three.js) |
-| Audio | synthesised WAVs | `web/js/audio.js` (WebAudio, same cues) |
+| Audio | synthesised WAVs (cues + soundtrack) | `web/js/audio.js` (Web Audio, same cues and tune) |
 | Shell | GTK 4 window | `index.html` + `server.py` |
 
 The piece models are generated from a lathe/silhouette script,
@@ -183,7 +188,7 @@ positions must produce identical node counts, in Python and in JavaScript.
 ### Testing the web build
 
 ```bash
-./scripts/run_web_tests.sh          # perft (depth 3), engine tactics, browser end-to-end
+./scripts/run_web_tests.sh          # perft (depth 3), engine tactics, soundtrack, browser end-to-end
 ./scripts/run_web_tests.sh 4        # deeper perft
 ```
 
@@ -192,7 +197,9 @@ with trusted mouse events — selecting pieces, playing moves, waiting for the
 engine's reply, undoing, flipping, promoting, and asserting the check, mate and
 stalemate states — then checks that a HiDPI viewport still lays out and that no
 console errors were raised. `?probe=1` prints a pixel census so a headless run
-can prove the canvas was actually painted.
+can prove the canvas was actually painted. A separate Node suite checks the
+soundtrack's 32-bar form, chord voicings, swing grid, walking bass and
+Web Audio scheduling.
 
 ### Phones and tablets
 
@@ -224,13 +231,35 @@ the pointer:
 
 Both builds make their own sound; no audio files are shipped or downloaded.
 
-- **Desktop** — cues are synthesised once into 44.1 kHz mono WAVs under
-  `~/.local/state/chess-obsidian-ivory/sounds/` and handed to whichever player
-  is installed (`paplay`, `pw-play`, `aplay`, `ffplay` or `play`). Playback runs
-  in a short-lived subprocess, so a move never waits for audio. If no player is
+### Soundtrack
+
+The game loops **"Ivory Avenue"**, an original 32-bar AABA swing tune in C
+major at 120 bpm. A piano comps rootless jazz voicings, an upright-style
+bass walks through every root with a chromatic approach, a ride cymbal and
+hi-hat pedal keep the swing, and a vibraphone plays the head (its bridge visits
+F#dim7). The 64-second form repeats forever. The Music chip toggles it
+independently of the move cues, and `--mute` starts both silent.
+
+- **Desktop** — synthesises the tune once into
+  `~/.local/state/chess-obsidian-ivory/sounds/music-jazz.wav` (22.05 kHz mono)
+  in a background thread, then loops it through the installed player. Ringing
+  notes are folded into the next pass so the loop join is exact; only the
+  file's outer edges fade. The filename is versioned, so an older cached
+  ambient track is never replayed. The choice is remembered in `settings.json`
+  as `music`.
+- **Browser** — schedules the same arrangement bar by bar with the Web Audio
+  API, so it starts on the first tap or click. It lives on its own gain node;
+  the Music chip and the move-cue chip never interfere.
+
+### Move cues
+
+- **Desktop** — cues are synthesised once into 44.1 kHz mono WAVs under the
+  same `sounds/` directory and handed to whichever player is installed
+  (`paplay`, `pw-play`, `aplay`, `ffplay` or `play`). Each cue plays in a
+  short-lived subprocess, so a move never waits for audio. If no player is
   found the game runs silently and the debug log says so — sound is never a
   hard dependency. Toggle with the speaker chip in the sidebar or the `M` key;
-  `--mute` starts silent. The choice is remembered in `settings.json`.
+  the choice is remembered in `settings.json` as `sound`.
 - **Browser** — the same cues are synthesised live with the Web Audio API, so
   they start on the first tap or click (browsers require a gesture). Toggle
   with the speaker chip.

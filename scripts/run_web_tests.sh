@@ -22,6 +22,7 @@ run() {
 
 run "rules: perft parity (depth $DEPTH)" node tests_web/perft.mjs "$DEPTH"
 run "engine: tactics + self-play" node tests_web/ai.mjs
+run "music: form, harmony and scheduler" node tests_web/music.mjs
 
 # the e2e suite needs a server and a chromium to drive
 if command -v chromium >/dev/null 2>&1 || [[ -n "${CHROMIUM:-}" ]]; then
