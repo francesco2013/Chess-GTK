@@ -1,9 +1,6 @@
 // Soundtrack theory, music choice/persistence, gesture rules, and the server's
 // music library/MIME/range plumbing. "Does it sound good" is a human judgement;
 // all of the form, data and browser movement can be checked mechanically.
-import { spawn } from "node:child_process";
-import net from "node:net";
-import { fileURLToPath } from "node:url";
 import {
   JAZZ, Music, MUSIC_LIBRARY_URL, MUSIC_MODES, MUSIC_MODE_LABELS,
   swingTime, noteHz, jazzBassLine,
@@ -356,28 +353,13 @@ try {
 globalThis.window = previousWindow;
 
 // ---- the web server serves the same library ------------------------------
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
-
-const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-let serverProcess = null;
-try {
-  const port = await freePort();
-  serverProcess = spawn(
-    process.env.PYTHON || "python3",
-    ["server.py", "--no-browser", "--quiet", "--new-port", "--port", String(port)],
-    { cwd: repoRoot, stdio: "ignore" },
-  );
-  serverProcess.on("error", () => { serverProcess = null; });
-  const base = `http://127.0.0.1:${port}/`;
+// The server is started by the caller (scripts/run_web_tests.sh) and its URL is
+// passed as the first argument:  node tests_web/music.mjs http://127.0.0.1:PORT/
+const serverUrl = process.argv[2];
+if (!serverUrl) {
+  console.log("SKIP the web server checks (pass the running server's URL as the first argument)");
+} else {
+  const base = serverUrl.endsWith("/") ? serverUrl : serverUrl + "/";
   let manifest = null;
   for (let attempt = 0; attempt < 100 && !manifest; attempt++) {
     try {
@@ -411,8 +393,6 @@ try {
         && /^bytes 0-99\//.test(partial.headers.get("content-range") || ""),
       `${partial.status} ${partial.headers.get("content-range")} ${body.length} bytes`);
   }
-} finally {
-  if (serverProcess) serverProcess.kill("SIGTERM");
 }
 
 console.log("\nFAILURES:", fails);

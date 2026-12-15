@@ -190,5 +190,22 @@ try:
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
+# ---- the default state dir comes from the account database -------------------
+import pwd  # noqa: E402
+
+_expected_state = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "state", snd.APP_DIR_NAME)
+check("default state dir is built from the account database",
+      snd._default_state_dir() == _expected_state, snd._default_state_dir())
+_xdg_before = os.environ.get("XDG_STATE_HOME")
+os.environ["XDG_STATE_HOME"] = os.path.join(tempfile.gettempdir(), "not-honoured")
+try:
+    check("a custom XDG_STATE_HOME is not honoured",
+          snd._default_state_dir() == _expected_state)
+finally:
+    if _xdg_before is None:
+        os.environ.pop("XDG_STATE_HOME", None)
+    else:
+        os.environ["XDG_STATE_HOME"] = _xdg_before
+
 print("\nFAILURES:", len(fails))
 sys.exit(1 if fails else 0)

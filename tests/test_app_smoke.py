@@ -477,9 +477,10 @@ GLib._idle.clear()
 # The constructors below run the full __init__, which starts the soundtrack in
 # the background: stub that out (no rendering in the test) and point the state
 # dir at a temp folder so the preference read is clean.
-_saved_xdg = os.environ.get("XDG_STATE_HOME")
-os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp(prefix="chess-smoke-state-")
 from chess_app import sound as sound_mod                   # noqa: E402
+_saved_state_dir_fn = sound_mod._default_state_dir
+_smoke_state_dir = tempfile.mkdtemp(prefix="chess-smoke-state-")
+sound_mod._default_state_dir = lambda: _smoke_state_dir
 music_starts = []
 
 
@@ -510,10 +511,7 @@ check("soundtrack starts on launch", len(music_starts) == 2
       str(len(music_starts)))
 check("soundtrack is on by default in a fresh state dir",
       loaded.game.view.music_on is True and quiet.game.view.music_on is True)
-if _saved_xdg is None:
-    os.environ.pop("XDG_STATE_HOME", None)
-else:
-    os.environ["XDG_STATE_HOME"] = _saved_xdg
+sound_mod._default_state_dir = _saved_state_dir_fn
 
 _STUB_PATCH.stop()   # remove the stubs again; nothing is left behind
 

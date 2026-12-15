@@ -15,6 +15,7 @@ import json
 import logging
 import math
 import os
+import pwd
 import random
 import shutil
 import subprocess
@@ -1228,6 +1229,8 @@ class Music:
 
 
 def _default_state_dir() -> str:
-    base = os.environ.get("XDG_STATE_HOME") or os.path.join(
-        os.path.expanduser("~"), ".local", "state")
-    return os.path.join(base, APP_DIR_NAME)
+    # The account's home comes from the system account database, not from the
+    # process environment, so the cue player's file paths never depend on
+    # environment variables.
+    home = pwd.getpwuid(os.getuid()).pw_dir
+    return os.path.join(home, ".local", "state", APP_DIR_NAME)
