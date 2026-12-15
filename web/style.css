@@ -16,6 +16,69 @@
   --ivory: #F7EBD1;
 }
 
+/* Christmas Edition: a frosty pine-and-midnight palette.  The scene itself
+   (snow, forest, presents, fairy lights, snowman) is painted by the 3D stage. */
+body.xmas {
+  --bg: #04101f;
+  --bg-deep: #01050c;
+  --panel: #0a1827;
+  --panel-2: #12283b;
+  --line: #294558;
+  --gold: #E6B547;
+  --gold-bright: #FFE39A;
+  --text: #F6F1E6;
+  --text-dim: #B8C7D3;
+  --red: #E04A43;
+  --green: #45B377;
+  --ivory: #FBFEFF;
+  background: radial-gradient(120% 90% at 50% 0%, #17324a 0%, var(--bg) 55%, var(--bg-deep) 100%);
+}
+body.xmas #stage {
+  background: #06101c;
+  box-shadow: 0 0 0 1px #2d4d3b, 0 0 0 2px rgba(230,181,71,.18),
+              0 24px 70px -20px rgba(0,0,0,.95);
+}
+body.xmas #vignette {
+  background: radial-gradient(90% 75% at 50% 42%, transparent 48%, rgba(2,8,16,.52) 100%);
+}
+body.xmas .overlay { background: rgba(2,8,16,.62); }
+body.xmas #promoCard, body.xmas #bannerCard { border-color: #36536a; }
+body.xmas #promoOptions button {
+  border-color: #3a5a47;
+  background: linear-gradient(180deg, #173b2c, #0c2119);
+  color: var(--ivory);
+}
+body.xmas #promoOptions button:hover, body.xmas #promoOptions button:focus-visible {
+  border-color: var(--gold);
+  box-shadow: 0 6px 18px rgba(230,181,71,.25);
+}
+body.xmas #statusCard { border-color: #315064; }
+body.xmas #evalTrack { background: #071522; border-color: #274356; }
+body.xmas #evalWhite { background: linear-gradient(90deg, #d6e7f3, var(--ivory)); }
+body.xmas #evalNeedle { background: var(--gold-bright); }
+body.xmas .seg { background: #081521; }
+body.xmas .seg button[aria-checked="true"] {
+  background: linear-gradient(180deg, #28513f, #183527);
+  color: var(--gold-bright);
+}
+body.xmas .btnRow button {
+  border-color: #3a5a47;
+  background: linear-gradient(180deg, #173b2c, #0c2119);
+}
+body.xmas .btnRow button:hover { border-color: var(--gold); }
+body.xmas .chip { border-color: #36536a; }
+body.xmas .chip[aria-pressed="true"] {
+  color: var(--gold-bright);
+  border-color: var(--gold);
+  background: rgba(230,181,71,.14);
+}
+body.xmas #chipTheme[aria-pressed="true"] {
+  background: linear-gradient(180deg, rgba(63,165,108,.30), rgba(23,59,44,.38));
+}
+body.xmas #panelFoot { color: #7f94a6; }
+body.xmas #movesList { scrollbar-color: #2f4c5f transparent; }
+body.xmas #panelHead h1 span { text-shadow: 0 0 18px rgba(230,181,71,.25); }
+
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body {
@@ -275,7 +338,7 @@ body {
   transition: border-color .12s ease, transform .12s ease;
 }
 .btnRow button:hover { border-color: var(--gold); transform: translateY(-1px); }
-.chipRow { display: flex; gap: 8px; margin-top: 10px; }
+.chipRow { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .chip {
   border: 1px solid #3a2b1f;
   border-radius: 999px;
@@ -291,6 +354,7 @@ body {
   border-color: var(--gold);
   background: rgba(201,162,39,.12);
 }
+.chipTheme { font-weight: 600; }
 .hint { margin: 10px 0 0; color: var(--text-dim); font-size: 12.5px; min-height: 18px; }
 
 #panelFoot {

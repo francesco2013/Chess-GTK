@@ -10,6 +10,7 @@ from .art import E, RR
 import textwrap
 
 from .canvas import Canvas
+from .christmas import BERRY
 from .chesslib import FILES
 from .ui import (THEME, View, draw_board_overlays, draw_board_pieces,
                  draw_board_static, draw_piece, layout, panel, piece_placer,
@@ -52,17 +53,21 @@ def no_moves_note(view: View) -> str:
 #  Backdrop
 # --------------------------------------------------------------------------- #
 def draw_backdrop(cv: Canvas, w: int, h: int, L: dict) -> None:
+    if THEME.get("is_christmas"):
+        from .christmas import paint_backdrop
+        paint_backdrop(cv, w, h, L)
+        return
     cv.grad_box = (0, 0, w, h)
     cv.fill([("M", 0, 0), ("L", w, 0), ("L", w, h), ("L", 0, h), ("Z",)],
             ("lin", (0.1, 0.0), (0.7, 1.0),
-             [(0.0, THEME["bg_top"], 1.0), (0.5, "#131110", 1.0),
+             [(0.0, THEME["bg_top"], 1.0), (0.5, THEME["backdrop_mid"], 1.0),
               (1.0, THEME["bg_bot"], 1.0)]))
     fx, fy, fw, fh = L["frame"]
     cx, cy = (fx + fw / 2) / w, (fy + fh / 2) / h
     cv.fill([("M", 0, 0), ("L", w, 0), ("L", w, h), ("L", 0, h), ("Z",)],
             ("rad", (cx, cy), 1.45,
-             [(0.0, "#E8C070", 0.075), (0.5, "#E8C070", 0.028), (1.0, "#E8C070", 0.0)],
-             (cx, cy)))
+             [(0.0, THEME["backdrop_glow"], 0.075), (0.5, THEME["backdrop_glow"], 0.028),
+              (1.0, THEME["backdrop_glow"], 0.0)], (cx, cy)))
     # slight corner darkening so the window reads as a lit stage
     cv.fill([("M", 0, 0), ("L", w, 0), ("L", w, h), ("L", 0, h), ("Z",)],
             ("rad", (0.5, 0.5), 1.25,
@@ -78,7 +83,7 @@ def draw_sidebar_static(cv: Canvas, L: dict, view: View) -> None:
 
     tracked(cv, sx + 2, sy + 2, "CHESS", 27, THEME["text"], tracking=5.5,
             anchor="lt", weight="bold", family="serif")
-    tracked(cv, sx + 3, sy + 40, "OBSIDIAN  &  IVORY", 9.5, THEME["gold"],
+    tracked(cv, sx + 3, sy + 40, THEME["tagline"], 9.5, THEME["gold"],
             tracking=3.2, anchor="lt")
     # rule with a small gold lozenge
     cv.line(sx, sy + 54, sx + sw, sy + 54, THEME["gold_soft"], 1.0, 0.30)
@@ -89,16 +94,22 @@ def draw_sidebar_static(cv: Canvas, L: dict, view: View) -> None:
 
     # turn card panel
     tx, ty, tw, th = L["turn"]
-    panel(cv, (tx, ty, tw, th), radius=14)
+    panel(cv, (tx, ty, tw, th), radius=14, top=THEME["panel_top"],
+          bottom=THEME["panel_bot"], edge=THEME["panel_edge"])
 
     # move list background + header rule
     mx, my, mw, mh = L["moves"]
     panel(cv, (mx - 8, my - 8, mw + 16, mh + 2), radius=12,
-          top="#181310", bottom="#12100E", edge="#2A211B")
+          top=THEME["move_panel_top"], bottom=THEME["move_panel_bot"],
+          edge=THEME["move_panel_edge"])
 
     # segmented control panel
     dx, dy, dw, dh = L["diff"]
-    panel(cv, (dx, dy, dw, dh), radius=11, top="#171310", bottom="#100D0C")
+    panel(cv, (dx, dy, dw, dh), radius=11, top=THEME["diff_panel_top"],
+          bottom=THEME["diff_panel_bot"])
+    if THEME.get("is_christmas"):
+        from .christmas import draw_sidebar_decor
+        draw_sidebar_decor(cv, L)
 
 
 def draw_chrome(cv: Canvas, w: int, h: int, L: dict, view: View) -> None:
@@ -123,7 +134,7 @@ def _sound_chip(cv: Canvas, L: dict, view: View) -> None:
     cv.stroke([("M", x + rr, y), ("L", x + w - rr, y), ("L", x + w, y + rr),
                ("L", x + w, y + h - rr), ("L", x + w - rr, y + h),
                ("L", x + rr, y + h), ("L", x, y + h - rr), ("L", x, y + rr), ("Z",)],
-              THEME["gold_soft"] if on else "#3A302A", 1.0, alpha=0.95 if on else 0.7)
+              THEME["gold_soft"] if on else THEME["chip_off"], 1.0, alpha=0.95 if on else 0.7)
     ink = THEME["gold_hi"] if on else THEME["text_faint"]
     cv.fill([("M", cx - 5.5, cy - 2.6), ("L", cx - 3.0, cy - 2.6),
              ("L", cx + 0.6, cy - 6.0), ("L", cx + 0.6, cy + 6.0),
@@ -153,7 +164,7 @@ def _music_chip(cv: Canvas, L: dict, view: View) -> None:
     cv.stroke([("M", x + rr, y), ("L", x + w - rr, y), ("L", x + w, y + rr),
                ("L", x + w, y + h - rr), ("L", x + w - rr, y + h),
                ("L", x + rr, y + h), ("L", x, y + h - rr), ("L", x, y + rr), ("Z",)],
-              THEME["gold_soft"] if on else "#3A302A", 1.0, alpha=0.95 if on else 0.7)
+              THEME["gold_soft"] if on else THEME["chip_off"], 1.0, alpha=0.95 if on else 0.7)
     ink = THEME["gold_hi"] if on else THEME["text_faint"]
     # two note heads (bezier circles) with stems joined by a beam
     r = 2.4
@@ -172,14 +183,57 @@ def _music_chip(cv: Canvas, L: dict, view: View) -> None:
         cv.line(cx - 6.5, cy + 6.5, cx + 6.5, cy - 6.5, ink, 1.5, 0.95)
 
 
+def _theme_chip(cv: Canvas, L: dict, view: View) -> None:
+    """Theme toggle: a little tree for Christmas, a gold lozenge for Classic."""
+    rect = L.get("theme_chip")
+    if not rect:
+        return
+    x, y, w, h = rect
+    xmas = bool(THEME.get("is_christmas"))
+    hover = view.hover_button == "theme"
+    cx, cy = x + w / 2, y + h / 2
+    cv.rect(x, y, w, h, ("solid", "#000000", 0.30), radius=6)
+    edge = THEME["gold_hi"] if hover else (THEME["gold_soft"] if xmas else THEME["chip_off"])
+    cv.stroke([("M", x + 6, y), ("L", x + w - 6, y), ("L", x + w, y + 6),
+               ("L", x + w, y + h - 6), ("L", x + w - 6, y + h),
+               ("L", x + 6, y + h), ("L", x, y + h - 6), ("L", x, y + 6), ("Z",)],
+              edge, 1.0, alpha=0.98 if xmas or hover else 0.7)
+    if xmas:
+        # three frosted fir tiers with a gold star
+        for i, (yy, half, col) in enumerate(((cy - 1.0, 6.0, "#2C8A59"),
+                                             (cy + 2.2, 4.7, "#35A06A"),
+                                             (cy + 5.6, 3.4, "#43B97C"))):
+            cv.fill([("M", cx, yy - 4.4), ("L", cx + half, yy + 1.8),
+                     ("L", cx - half, yy + 1.8), ("Z",)], ("solid", col, 0.98))
+            cv.fill([("M", cx, yy - 4.4), ("L", cx + half, yy + 1.8),
+                     ("L", cx + half * 0.18, yy + 0.8), ("Z",)], ("solid", "#D5F3E5", 0.5))
+        cv.fill(RR(cx - 1.2, cy + 6.4, 2.4, 3.0, 0.7), ("solid", "#7A4D25", 0.95))
+        for sx_, sy_ in ((cx - 3.2, cy + 2.2), (cx + 2.4, cy + 4.8)):
+            cv.fill(E(sx_, sy_, 0.8, 0.8), ("solid", BERRY, 0.95))
+        cv.fill([("M", cx, cy - 8.0), ("L", cx + 1.3, cy - 5.8),
+                 ("L", cx + 3.5, cy - 5.5), ("L", cx + 1.8, cy - 4.0),
+                 ("L", cx + 2.3, cy - 1.8), ("L", cx, cy - 3.0),
+                 ("L", cx - 2.3, cy - 1.8), ("L", cx - 1.8, cy - 4.0),
+                 ("L", cx - 3.5, cy - 5.5), ("L", cx - 1.3, cy - 5.8), ("Z",)],
+                ("solid", THEME["gold_hi"], 0.98))
+    else:
+        # the old ivory/obsidian lozenge
+        cv.fill([("M", cx, cy - 6.4), ("L", cx + 5.8, cy), ("L", cx, cy + 6.4),
+                 ("L", cx - 5.8, cy), ("Z",)], ("solid", "#EBCF82", 0.85))
+        cv.fill([("M", cx, cy - 6.4), ("L", cx + 5.8, cy), ("L", cx, cy + 6.4), ("Z",)],
+                ("solid", "#1B1512", 0.92))
+        cv.stroke([("M", cx, cy - 6.4), ("L", cx + 5.8, cy), ("L", cx, cy + 6.4),
+                   ("L", cx - 5.8, cy), ("Z",)], "#8B6F2E", 0.7, alpha=0.8)
+
+
 def _button(cv: Canvas, rect, label, hover=False, pressed=False):
     x, y, w, h = rect
     if pressed:
-        top, bot = "#171311", "#0F0C0B"
+        top, bot = THEME["button_press_top"], THEME["button_press_bot"]
     elif hover:
-        top, bot = "#342823", "#1F1815"
+        top, bot = THEME["button_hover_top"], THEME["button_hover_bot"]
     else:
-        top, bot = "#2A2120", "#1A1413"
+        top, bot = THEME["button_top"], THEME["button_bot"]
     panel(cv, (x, y, w, h), radius=11, top=top, bottom=bot,
           edge=THEME["gold_soft"] if hover else THEME["panel_edge"])
     if hover and not pressed:
@@ -197,16 +251,18 @@ def _button(cv: Canvas, rect, label, hover=False, pressed=False):
 def _eval_bar(cv: Canvas, rect, cp: int):
     """Slim advantage track (white left / black right) with a numeric readout."""
     x, y, w, h = rect
-    cv.rect(x, y, w, h, ("solid", "#070605", 0.55), radius=h / 2)
+    cv.rect(x, y, w, h, ("solid", THEME["panel"], 0.70), radius=h / 2)
     share = 1.0 / (1.0 + pow(10, -max(-900, min(900, cp)) / 400.0))   # logistic
     ww = max(h * 1.2, min(w - h * 1.2, w * share))
     if cp >= 0:
         cv.rect(x, y, ww, h, ("lin", (0, 0), (0, 1),
-                              [(0.0, "#F2EAD8", 0.95), (1.0, "#C9B894", 0.95)]),
+                              [(0.0, THEME["eval_white_top"], 0.95),
+                               (1.0, THEME["eval_white_bot"], 0.95)]),
                 radius=h / 2)
     else:
         cv.rect(x + ww, y, w - ww, h, ("lin", (0, 0), (0, 1),
-                                       [(0.0, "#3A3A40", 0.95), (1.0, "#17171A", 0.95)]),
+                                       [(0.0, THEME["eval_dark_top"], 0.95),
+                                        (1.0, THEME["eval_dark_bot"], 0.95)]),
                 radius=h / 2)
     cv.stroke(RR(x, y, w, h, h / 2), "#000000", 1.0, alpha=0.5)
     cv.line(x + w / 2, y - 1.0, x + w / 2, y + h + 1.0, THEME["gold"], 1.0, 0.5)
@@ -226,7 +282,7 @@ def draw_sidebar_dynamic(cv: Canvas, L: dict, view: View) -> None:
                shadow=False)
     name = "White" if mover == "w" else "Black"
     chip = None
-    CHECK_INK = "#ED7A5C"
+    CHECK_INK = THEME["check_ink"]
     if view.result:
         headline = view.result_headline or "Game over"
         sub = view.result_detail or view.subtitle
@@ -290,7 +346,8 @@ def draw_sidebar_dynamic(cv: Canvas, L: dict, view: View) -> None:
     adv = {c: _material(view, c) for c in ("w", "b")}
     for color, ry in rows:
         is_turn = (color == view.state.turn) and not view.result
-        cv.rect(px, ry, pw, 50, ("solid", "#241C18", 0.85 if is_turn else 0.35), radius=10)
+        cv.rect(px, ry, pw, 50,
+                ("solid", THEME["panel_row"], 0.92 if is_turn else 0.42), radius=10)
         if is_turn:
             cv.rect(px, ry, 2.6, 50, ("solid", THEME["gold"], 0.9), radius=1.3)
         label = "White" if color == "w" else "Black"
@@ -366,6 +423,9 @@ def draw_sidebar_dynamic(cv: Canvas, L: dict, view: View) -> None:
     # ---- soundtrack toggle ------------------------------------------------- #
     _music_chip(cv, L, view)
 
+    # ---- Christmas / Classic theme toggle ---------------------------------- #
+    _theme_chip(cv, L, view)
+
     # ---- difficulty / mode segmented control ------------------------------ #
     dx, dy, dw, dh = L["diff"]
     seg_w = dw / len(DIFF_LABELS)
@@ -395,8 +455,8 @@ def draw_promotion(cv: Canvas, L: dict, view: View) -> None:
     cv.fill([("M", bx, by), ("L", bx + board, by), ("L", bx + board, by + board),
              ("L", bx, by + board), ("Z",)], ("solid", "#0A0705", 0.58))
     cv.fill(RR(cx - 10, cy - 10, cw + 20, ch + 20, 22), ("solid", "#000000", 0.35))
-    panel(cv, (cx, cy, cw, ch), radius=16, top="#241C18", bottom="#151111",
-          edge="#4A3A2C")
+    panel(cv, (cx, cy, cw, ch), radius=16, top=THEME["promo_card_top"],
+          bottom=THEME["promo_card_bot"], edge=THEME["promo_card_edge"])
     tracked(cv, cx + cw / 2, cy + 13, "PROMOTE TO", 9, THEME["text_dim"],
             tracking=2.2, anchor="mt", weight="bold")
     rects = {}
@@ -422,7 +482,7 @@ def draw_promotion(cv: Canvas, L: dict, view: View) -> None:
 def paint_app(cv: Canvas, w: int, h: int, view: View) -> dict:
     L = layout(w, h)
     if cv.sprites_enabled():
-        key = ("chrome", w, h, view.orientation)
+        key = ("chrome", w, h, view.orientation, THEME["key"])
         surf = cv.cached_surface(key, lambda c: draw_chrome(c, w, h, L, view), w, h)
         cv.blit(surf, 0, 0)
     else:
@@ -430,6 +490,9 @@ def paint_app(cv: Canvas, w: int, h: int, view: View) -> dict:
     draw_board_overlays(cv, L, view)
     draw_board_pieces(cv, L, view)
     draw_sidebar_dynamic(cv, L, view)
+    if THEME.get("is_christmas"):
+        from .christmas import draw_snowfall
+        draw_snowfall(cv, w, h, getattr(view, "snow_phase", 0.0))
     if view.promotion:
         draw_promotion(cv, L, view)
     return L

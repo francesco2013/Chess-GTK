@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>Chess — Obsidian &amp; Ivory</title>
+<title>Chess — Christmas Edition</title>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">
 { "imports": { "three": "./js/vendor/three.module.js" } }
 </script>
 </head>
-<body>
+<body class="xmas">
 <div id="app">
   <main id="stage">
     <canvas id="board" aria-label="3D chess board"></canvas>
@@ -31,7 +31,7 @@
 
   <aside id="panel">
     <header id="panelHead">
-      <h1>Chess <span>Obsidian &amp; Ivory</span></h1>
+      <h1>Chess <span id="brandSub">Christmas Edition</span></h1>
       <p id="subtitle">Move 1</p>
     </header>
 
@@ -68,6 +68,8 @@
         <button id="chipSound" class="chip" type="button" aria-pressed="false">Sound</button>
         <button id="chipMusic" class="chip" type="button" aria-pressed="false" title="Ambient soundtrack">Music</button>
         <button id="chipHaptics" class="chip" type="button" aria-pressed="false">Haptics</button>
+        <button id="chipTheme" class="chip chipTheme" type="button" aria-pressed="true"
+                title="Switch between the Christmas Edition and the Classic set">Christmas</button>
       </div>
       <p id="hint" class="hint" aria-live="polite"></p>
     </section>

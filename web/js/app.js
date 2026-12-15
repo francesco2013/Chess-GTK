@@ -244,6 +244,39 @@ class Game {
 // ------------------------------------------------------------------ wiring ----
 export function startApp(canvas) {
   const $ = (id) => document.getElementById(id);
+  const qp = new URLSearchParams(location.search);
+  const THEME_KEY = "chess.theme";
+
+  // Christmas Edition is the default for this build.  ?theme=classic, or a
+  // previous choice saved in localStorage, restores the original studio look.
+  function initialTheme() {
+    const asked = qp.get("theme");
+    if (asked === "classic" || asked === "christmas") return asked;
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === "classic" || saved === "christmas") return saved;
+    } catch (err) { /* storage may be unavailable */ }
+    return "christmas";
+  }
+  let activeTheme = initialTheme();
+
+  function syncThemeChrome() {
+    const xmas = activeTheme === "christmas";
+    document.body.classList.toggle("xmas", xmas);
+    document.title = xmas ? "Chess — Christmas Edition" : "Chess — Obsidian & Ivory";
+    const brand = $("brandSub");
+    if (brand) brand.textContent = xmas ? "Christmas Edition" : "Obsidian & Ivory";
+    const chip = $("chipTheme");
+    if (chip) {
+      chip.textContent = xmas ? "Christmas" : "Classic";
+      chip.setAttribute("aria-pressed", String(xmas));
+      chip.title = xmas
+        ? "Switch to the Classic obsidian & ivory set"
+        : "Switch to the Christmas Edition";
+    }
+  }
+
+  syncThemeChrome();
   const game = new Game();
   const sound = new Sound(Sound.storedPreference());
   const music = new Music(sound, Music.storedPreference());
@@ -294,7 +327,7 @@ export function startApp(canvas) {
       scene.setHover(sq != null && game.own(sq) ? sq : null);
       canvas.style.cursor = sq != null && game.own(sq) ? "pointer" : "default";
     },
-  });
+  }, { theme: activeTheme });
 
   function feedback(kind) { sound.play(kind); haptics.bump(kind); }
 
@@ -517,6 +550,15 @@ export function startApp(canvas) {
 
   function activate(id) {
     log("action", id);
+    if (id === "theme") {
+      activeTheme = activeTheme === "christmas" ? "classic" : "christmas";
+      scene.setTheme(activeTheme);
+      try { localStorage.setItem(THEME_KEY, activeTheme); } catch (err) { /* ignore */ }
+      syncThemeChrome();
+      log("theme", activeTheme);
+      syncUI();
+      return;
+    }
     if (id === "sound") {
       game.view.soundOn = sound.toggle();
       if (game.view.soundOn) feedback("select");
@@ -565,7 +607,6 @@ export function startApp(canvas) {
   }
 
   // ---- URL hooks (dev / screenshot harness) --------------------------------
-  const qp = new URLSearchParams(location.search);
   if (qp.get("difficulty")) game.setDifficulty(qp.get("difficulty"));
   if (qp.get("fen")) game.loadFen(qp.get("fen"));
   if (qp.get("fen")) {
@@ -622,6 +663,7 @@ export function startApp(canvas) {
   $("chipSound").addEventListener("click", () => activate("sound"));
   $("chipMusic").addEventListener("click", () => activate("music"));
   $("chipHaptics").addEventListener("click", () => activate("haptics"));
+  $("chipTheme").addEventListener("click", () => activate("theme"));
   banner.addEventListener("click", () => banner.classList.add("hidden"));
   // first gesture: let Web Audio run, and start the soundtrack if it is on
   canvas.addEventListener("pointerdown", () => { sound.unlock(); music.start(); });
@@ -647,6 +689,7 @@ export function startApp(canvas) {
     else if (k === "u") { activate("undo"); ev.preventDefault(); }
     else if (k === "f") { activate("flip"); ev.preventDefault(); }
     else if (k === "r") { activate("view"); ev.preventDefault(); }
+    else if (k === "t") { activate("theme"); ev.preventDefault(); }
   });
 
   new ResizeObserver(() => scene.resize()).observe(canvas.parentElement);
@@ -656,7 +699,7 @@ export function startApp(canvas) {
   pushState();
   scene.setOrientation(game.view.orientation);
   syncUI();
-  log("ready", game.view.status);
+  log("ready", game.view.status, "theme=" + activeTheme);
   if (probe) setTimeout(reportPixels, 600);
 
   // ---- automated harness hooks (viewport coordinates) ----------------------
@@ -684,6 +727,7 @@ export function startApp(canvas) {
       const el = promoOptions.querySelector(`button[data-promo="${letter}"]`);
       return el ? centerOf(el) : null;
     },
+    themeCenter: () => centerOf($("chipTheme")),
     stats: () => {
       const rect = (el) => {
         const r = el.getBoundingClientRect();
@@ -709,6 +753,8 @@ export function startApp(canvas) {
         soundChip: rect($("chipSound")), musicChip: rect($("chipMusic")),
         hapticsChip: rect($("chipHaptics")),
         musicPlaying: music.playing,
+        theme: activeTheme,
+        themeChip: rect($("chipTheme")),
         evalBox: rect($("evalTrack")),
         emptyMovesText: game.sans.length ? "" : "No moves yet",
       };

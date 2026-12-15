@@ -1,18 +1,30 @@
-# Chess — Obsidian & Ivory
+# Chess — Christmas Edition
 
 A hand-painted chess desktop app for Linux: **GTK4 + Cairo**, pure Python, no
 image assets, no web views. Every pixel of the board, the pieces and the
 interface is drawn programmatically, so it stays razor sharp at any scale.
 
+This build opens in the **Christmas Edition**: snowman pawns, present-wrapped
+rooks, reindeer knights, Christmas-tree bishops, haloed angel queens and a
+Santa king, on a frost-and-holly board with a wreath, warm fairy lights, falling
+snow and a snowy midnight background. The original obsidian-and-walnut set is
+still included as the **Classic** theme — see [Themes](#themes).
+
 ![Opening position](preview/start.png)
 
 ## Highlights
 
-- **Sculpted 3D pieces.** Ivory and obsidian Staunton sets built from bezier
-  paths, shaded with a top-light gradient, a specular glint, a core shadow and a
-  contact shadow that widens and fades as a piece is lifted.
-- **Warm walnut board** under one directional light, gold-hairline frame, brass
-  corner pins, bevel highlights and in-frame coordinates.
+- **Christmas Edition, on by default.** All six piece types in both colours get
+  hand-drawn festive costumes (the pawns become scarf-wearing snowmen), and the
+  board gets frosted light squares, holly-green dark squares, a fir wreath,
+  striped fairy lights and gently falling snow. The browser build adds a full 3D
+  winter scene: snowy pines, wrapped presents, a snowman, warm lights and
+  drifting snow.
+- **Sculpted pieces in two costumes.** Ivory and obsidian Staunton sets built
+  from bezier paths, shaded with a top-light gradient, a specular glint, a core
+  shadow and a contact shadow that widens and fades as a piece is lifted.
+- **Warm walnut board** (Classic) under one directional light, gold-hairline
+  frame, brass corner pins, bevel highlights and in-frame coordinates.
 - **Complete chess rules.** Legal move generation (castling, en passant,
   promotion, check/checkmate/stalemate), draw detection (50-move, threefold,
   insufficient material), SAN notation — verified against the standard *perft*
@@ -24,6 +36,19 @@ interface is drawn programmatically, so it stays razor sharp at any scale.
   on castling), legal-move beads, capture rings, last-move wash, a breathing
   check halo, promotion picker, undo that never strands the engine, cursor
   feedback, and keyboard shortcuts.
+
+## Themes
+
+| Theme | How to choose it |
+|---|---|
+| **Christmas** (default) | The tree-shaped chip in the sidebar, the **Christmas / Classic** chip in the web panel, or `T` |
+| **Classic** | The same chips or `T`; `--theme classic` at desktop launch; `?theme=classic` in the browser |
+
+The desktop always opens in Christmas; the web build remembers the last choice
+in `localStorage`, and `?theme=christmas` or `?theme=classic` overrides it for
+that visit. The artwork for the desktop theme lives in `chess_app/christmas.py`
+and its palette in `chess_app/themes.py`; the browser scene lives in
+`web/js/christmas3d.js`.
 
 ## Performance
 
@@ -54,7 +79,7 @@ scale, so HiDPI stays crisp; all caches are bounded and cleared on close.
 **Option 1 — the .deb** (double-click, or one command):
 
 ```bash
-sudo apt install ./dist/chess-obsidian-ivory_1.5.0_all.deb
+sudo apt install ./dist/chess-obsidian-ivory_1.6.0_all.deb
 ```
 
 > Use **`apt`**, not `dpkg -i`: plain dpkg does not install dependencies and
@@ -93,8 +118,14 @@ launcher the `.deb` installs. The tree needs the GTK packages listed below.
 
 ```
 chess-obsidian-ivory [--fen FEN] [--difficulty casual|club|master]
-                     [--mode ai|human] [--flip] [--version]
+                     [--mode ai|human] [--flip] [--theme christmas|classic]
+                     [--version]
 ```
+
+`--theme` chooses the default look for this launch: `christmas` (the default)
+or `classic`. The theme also switches live from the sidebar tree chip or the
+`T` key, so `--theme classic` is only needed when you want to start in the
+original set.
 
 `--fen` starts from any position, which is handy for reviewing endgames or
 reproducing a bug. Capture history is not reconstructed for a loaded position —
@@ -105,6 +136,8 @@ so the player rows stay empty and the material number describes the imbalance.
 
 The same game also runs in a browser, with the same rules engine, the same
 engine strengths, the same move list, eval bar, animation and promotion picker.
+It opens in the Christmas Edition too, with a full 3D winter scene around the
+board; the Classic theme restores the original studio scene.
 
 ```bash
 ./scripts/run_web.sh               # serves on http://127.0.0.1:8787 and opens a tab
@@ -184,6 +217,7 @@ the pointer:
 | `?difficulty=casual\|club\|master\|human` | strength, or two-player |
 | `?flip=1` | black at the bottom |
 | `?moves=e2e4,e7e5` | replay moves on load |
+| `?theme=christmas\|classic` | choose the opening theme (overrides the saved choice) |
 | `?probe=1` | log a pixel census after each paint |
 
 ## Sound
@@ -297,6 +331,7 @@ Measured with the local contention benchmark (1536x830, HiDPI scale 2):
 | New game | **New game** button, or `N` |
 | Undo | **Undo** button, or `U` (works even while the engine thinks) |
 | Flip board | **Flip** button, or `F` |
+| Theme | Tree-shaped chip in the sidebar, or `T` |
 | Strength | **Casual / Club / Master** segments |
 | Two-player | **2P** segment |
 
@@ -308,6 +343,8 @@ chess_app/
   ai.py            alpha-beta search, evaluation, difficulty levels
   controller.py    game state machine — no GTK, fully unit-testable
   art.py           piece geometry (bezier paths) + ivory/obsidian palettes
+  christmas.py     desktop Christmas artwork: costumes, wreath, lights, snow
+  themes.py        Classic / Christmas palettes and the live theme switch
   canvas.py        backend-neutral Canvas + Pillow backend (offline renders)
   cairo_backend.py Cairo backend + PaintCache (layouts/sprites/surfaces)
   ui.py            layout, board layers (static / overlays / pieces)
@@ -326,7 +363,8 @@ scripts/
   run_web_tests.sh    rules, engine and browser suites
 web/
   index.html, style.css
-  js/                 chess.js, ai.js, app.js, worker.js, audio.js, scene3d.js
+  js/                 chess.js, ai.js, app.js, worker.js, audio.js, scene3d.js,
+                      christmas3d.js
   js/vendor/          three.js + GLTFLoader + RoomEnvironment (vendored)
   assets/pieces.glb   generated by tools/build_pieces.py (Blender)
 ```

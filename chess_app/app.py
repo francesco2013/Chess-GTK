@@ -25,6 +25,7 @@ from .chesslib import sq_name  # noqa: E402
 from .controller import Game  # noqa: E402
 from .ui import layout, square_at  # noqa: E402
 from .sound import Music, Sound  # noqa: E402
+from .themes import THEME, current_theme, other_theme, set_theme  # noqa: E402
 from .ui_sidebar import DIFF_LABELS, paint_app  # noqa: E402
 
 APP_ID = "io.github.obsidianivory.Chess"
@@ -35,31 +36,38 @@ PULSE_PERIOD = 2.4
 log = logging.getLogger("chessapp")
 TRACE = debug_log.TRACE
 
-CSS = """
-window, .background { background-color: #0B0908; color: #F0E8D9; }
-headerbar {
+
+def theme_css() -> str:
+    """Window chrome follows the active palette (set once / on a theme swap)."""
+    return f"""
+window, .background {{ background-color: {THEME["bg_bot"]}; color: {THEME["text"]}; }}
+headerbar {{
   min-height: 34px;
   background-image: none;
-  background-color: #100D0B;
+  background-color: {THEME["frame_b"]};
   border: none;
   box-shadow: none;
-  border-bottom: 1px solid rgba(201,162,39,0.18);
-}
-headerbar .title {
-  color: #A99B89; font-size: 11px; font-weight: 600; letter-spacing: 2.5px;
-}
-headerbar button { background: none; box-shadow: none; color: #8B7F6E; }
-headerbar button:hover { background: rgba(201,162,39,0.14); color: #EBCF82; }
+  border-bottom: 1px solid {THEME["panel_edge"]};
+}}
+headerbar .title {{
+  color: {THEME["text_dim"]}; font-size: 11px; font-weight: 600; letter-spacing: 2.5px;
+}}
+headerbar button {{ background: none; box-shadow: none; color: {THEME["text_faint"]}; }}
+headerbar button:hover {{ background: {THEME["panel"]}; color: {THEME["gold_hi"]}; }}
 """
 
 
 class ChessWindow(Gtk.ApplicationWindow):
     def __init__(self, app: Gtk.Application, opts=None):
-        super().__init__(application=app, title="Chess — Obsidian & Ivory")
+        opts = opts or {}
+        # The Christmas Edition is the default for this build; --theme classic
+        # restores the original obsidian-and-walnut look, and the sidebar chip
+        # (or T) swaps between them live.
+        set_theme(opts.get("theme") or "christmas")
+        super().__init__(application=app, title=THEME["window_title"])
         self.set_default_size(1240, 860)
         self.set_size_request(940, 660)
 
-        opts = opts or {}
         self.game = Game(difficulty=opts.get("difficulty") or "club")
 
         # Sound is generated on first use and played out-of-band; a machine with
@@ -82,6 +90,7 @@ class ChessWindow(Gtk.ApplicationWindow):
         self._anim_timer = 0
         self._pulse_timer = 0
         self._pulse_start = 0.0
+        self._snow_timer = 0
         self._think_token = 0
         self._hint_timer = 0
         self._cursor = "default"
@@ -128,6 +137,7 @@ class ChessWindow(Gtk.ApplicationWindow):
         if opts.get("mode") == "human":
             self.game.set_difficulty("human")
         self._sync_pulse()
+        self._sync_snow()
         if opts.get("fen"):
             # A loaded position can be the engine's move.  Nothing else ever
             # starts that search, so without this the board just sits there:
@@ -148,18 +158,22 @@ class ChessWindow(Gtk.ApplicationWindow):
     def _build_headerbar(self) -> Gtk.HeaderBar:
         hb = Gtk.HeaderBar()
         hb.set_show_title_buttons(True)
-        title = Gtk.Label(label="Chess — Obsidian & Ivory")
+        title = Gtk.Label(label=THEME["window_title"])
         title.add_css_class("title")
         hb.set_title_widget(title)
+        self._title_label = title
         return hb
 
     def _install_css(self):
         try:
-            provider = Gtk.CssProvider()
-            provider.load_from_data(CSS.encode("utf-8"), -1)
-            display = Gdk.Display.get_default()
-            Gtk.StyleContext.add_provider_for_display(
-                display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            provider = getattr(self, "_css_provider", None)
+            if provider is None:
+                provider = Gtk.CssProvider()
+                self._css_provider = provider
+                display = Gdk.Display.get_default()
+                Gtk.StyleContext.add_provider_for_display(
+                    display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            provider.load_from_data(theme_css().encode("utf-8"), -1)
             log.debug("css installed")
         except Exception as exc:                      # styling is cosmetic only
             log.warning("css failed: %s", exc)
@@ -179,6 +193,7 @@ class ChessWindow(Gtk.ApplicationWindow):
         if self._pulse_timer:
             GLib.source_remove(self._pulse_timer)
             self._pulse_timer = 0
+        self._stop_snow()
         self._cache.clear()
         log.info("window closed")
         return False
@@ -237,6 +252,11 @@ class ChessWindow(Gtk.ApplicationWindow):
             cx, cy, cw, ch = chip
             if cx <= x <= cx + cw and cy <= y <= cy + ch:
                 return "music"
+        chip = L.get("theme_chip")
+        if chip:
+            cx, cy, cw, ch = chip
+            if cx <= x <= cx + cw and cy <= y <= cy + ch:
+                return "theme"
         for bid, (bx, by, bw, bh) in L.get("buttons", {}).items():
             if bx <= x <= bx + bw and by <= y <= by + bh:
                 return bid
@@ -335,6 +355,16 @@ class ChessWindow(Gtk.ApplicationWindow):
         elif bid == "music":
             v.music_on = self.music.toggle()
             log.info("music %s", "on" if v.music_on else "off")
+            self._redraw()
+        elif bid == "theme":
+            new = set_theme(other_theme(current_theme()))
+            cache = getattr(self, "_cache", None)
+            if cache is not None:
+                cache.clear()
+            self._install_css()
+            self._sync_theme_chrome()
+            self._sync_snow()
+            log.info("theme %s", new)
             self._redraw()
         elif bid.startswith("diff:"):
             self.game.set_difficulty(bid.split(":", 1)[1])
@@ -452,6 +482,9 @@ class ChessWindow(Gtk.ApplicationWindow):
         if name in ("f", "F"):
             self._activate("flip")
             return True
+        if name in ("t", "T"):
+            self._activate("theme")
+            return True
         return False
 
     # -- scripted input (QA) ------------------------------------------------ #
@@ -551,6 +584,48 @@ class ChessWindow(Gtk.ApplicationWindow):
             self.game.view.hint = ""
             self._redraw()
         return False
+
+    # -- Christmas snowfall / theme chrome ---------------------------------- #
+    def _sync_theme_chrome(self):
+        """Reflect the active theme in the window title and header bar."""
+        try:
+            self.set_title(THEME["window_title"])
+        except Exception:
+            pass
+        label = getattr(self, "_title_label", None)
+        if label is not None:
+            try:
+                label.set_label(THEME["window_title"])
+            except Exception:
+                pass
+
+    def _sync_snow(self):
+        want = bool(THEME.get("is_christmas")) and not getattr(self, "_closing", False)
+        if want and not getattr(self, "_snow_timer", 0):
+            self._snow_timer = GLib.timeout_add(110, self._snow_tick)
+        elif not want:
+            self._stop_snow()
+
+    def _stop_snow(self):
+        timer = getattr(self, "_snow_timer", 0)
+        if timer:
+            try:
+                GLib.source_remove(timer)
+            except Exception:
+                pass
+            self._snow_timer = 0
+
+    def _snow_tick(self):
+        if not THEME.get("is_christmas") or getattr(self, "_closing", False):
+            self._snow_timer = 0
+            return False
+        v = self.game.view
+        v.snow_phase = (getattr(v, "snow_phase", 0.0) + 1.0) % 100000.0
+        # While the engine holds the GIL in bursts a repaint is expensive and
+        # the position is about to change anyway; let the snow rest for a beat.
+        if not v.thinking:
+            self._redraw()
+        return True
 
     # -- check pulse -------------------------------------------------------- #
     def _sync_pulse(self):
@@ -688,8 +763,9 @@ def cairo_bridge_error() -> str | None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="chess", description="Chess — Obsidian & Ivory",
-        epilog="Shortcuts: N new game · U undo · F flip · M mute · Esc deselect")
+        prog="chess",
+        description="Chess — Christmas Edition (Classic with --theme classic)",
+        epilog="Shortcuts: N new game · U undo · F flip · M mute · T theme · Esc deselect")
     parser.add_argument("--fen", help="start from a FEN position")
     parser.add_argument("--difficulty", choices=("casual", "club", "master"),
                         help="engine strength")
@@ -698,6 +774,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--mute", action="store_true",
                         help="start with sound off (the M key toggles it)")
     parser.add_argument("--flip", action="store_true", help="start with black at the bottom")
+    parser.add_argument("--theme", choices=("christmas", "classic"), default="christmas",
+                        help="visual theme (default: christmas; classic is the original set)")
     parser.add_argument("--debug", action="store_true",
                         help="verbose logging (default): every click, move and error")
     parser.add_argument("--trace", action="store_true",
@@ -732,7 +810,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     opts = {"fen": args.fen, "difficulty": args.difficulty,
-            "mode": args.mode, "flip": args.flip, "mute": args.mute}
+            "mode": args.mode, "flip": args.flip, "mute": args.mute,
+            "theme": args.theme}
     log.info("starting %s (args=%s)", __version__, vars(args))
     try:
         code = ChessApp(opts).run([sys.argv[0], *rest])

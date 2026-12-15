@@ -342,25 +342,26 @@ class PillowCanvas(Canvas):
             # a flat colour's alpha must gate coverage exactly like a gradient's
             ca = max(0.0, min(1.0, (paint[2] if len(paint) > 2 else 1.0) * alpha))
             layer = Image.new("RGBA", (bx1 - bx0, by1 - by0), with_alpha(paint[1], ca))
-            if ca < 1.0:
-                mask = mask.point(lambda v: int(v * ca))
         else:
             g_rgb, g_a, tw, th = self._gradient_crop(paint, (bx0, by0, bx1, by1))
             layer = g_rgb.convert("RGBA")
             a = g_a if alpha >= 1.0 else g_a.point(lambda v: int(v * alpha))
             layer.putalpha(a)
-            # the paint's own alpha must gate the coverage, otherwise soft
-            # gradients (sheen / ao / vignette) paint at full opacity
-            if a.size != mask.size:
-                a = a.resize(mask.size, Image.BILINEAR)
-            mask = ImageChops.multiply(mask, a)
 
+        # The shape mask and the paint's own alpha both gate the source alpha.
+        # Alpha-composite the source over the destination (rather than pasting
+        # it) so a soft gradient over an opaque area stays opaque; pasting an
+        # RGBA layer directly would overwrite the destination's alpha channel.
+        if layer.size != mask.size:
+            layer = layer.resize(mask.size, Image.BILINEAR)
+        coverage = ImageChops.multiply(layer.getchannel("A"), mask)
         if self._stack and self._stack[-1] is not None:
-            mask = ImageChops.multiply(mask, self._stack[-1].crop((bx0, by0, bx1, by1)))
+            coverage = ImageChops.multiply(
+                coverage, self._stack[-1].crop((bx0, by0, bx1, by1)))
+        layer.putalpha(coverage)
         base = self.img
         region = base.crop((bx0, by0, bx1, by1))
-        region.paste(layer, (0, 0), mask)
-        base.paste(region, (bx0, by0))
+        base.paste(Image.alpha_composite(region, layer), (bx0, by0))
 
     def stroke(self, cmds, color, width, alpha=1.0, closed=True):
         from PIL import Image, ImageDraw

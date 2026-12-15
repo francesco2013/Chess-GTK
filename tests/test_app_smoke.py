@@ -96,9 +96,10 @@ REPO, _STUB_MODULES = _stub_modules()
 _STUB_PATCH = mock.patch.dict(sys.modules, _STUB_MODULES)
 _STUB_PATCH.start()
 
-from chess_app.app import ChessWindow                      # noqa: E402
+from chess_app.app import ChessWindow, build_parser        # noqa: E402
 from chess_app.chesslib import sq_index                     # noqa: E402
 from chess_app.ui import layout                             # noqa: E402
+from chess_app.themes import THEME                          # noqa: E402
 
 fails = []
 
@@ -159,6 +160,11 @@ win.area = REPO.Gtk.DrawingArea()
 
 # the real layout function, so hit-testing uses production geometry
 win.layout = layout(1240, 860)
+
+# --- command line: Christmas is the default, Classic is opt-in -------------- #
+_parser = build_parser()
+check("CLI defaults to the Christmas theme", _parser.parse_args([]).theme == "christmas")
+check("CLI offers --theme classic", _parser.parse_args(["--theme", "classic"]).theme == "classic")
 
 # --- board clicks ---------------------------------------------------------- #
 win._on_square(sq_index("e2"))
@@ -354,6 +360,38 @@ check("music chip is hit-tested",
 check("sound and music chips do not overlap",
       mchip[0] + mchip[2] <= chip[0] or chip[0] + chip[2] <= mchip[0]
       or mchip[1] + mchip[3] <= chip[1] or chip[1] + chip[3] <= mchip[1])
+
+# ---- Christmas Edition / Classic theme toggle ------------------------------
+from chess_app.themes import current_theme, set_theme  # noqa: E402
+
+win.game.view.promotion = None
+tchip = win.layout["theme_chip"]
+check("theme chip has a hit rect", len(tchip) == 4 and tchip[2] == 22)
+check("theme chip is hit-tested",
+      win._hit_button(tchip[0] + tchip[2] / 2, tchip[1] + tchip[3] / 2) == "theme")
+check("theme chip does not overlap the sound chip",
+      not (tchip[0] < chip[0] + chip[2] and chip[0] < tchip[0] + tchip[2] and
+           tchip[1] < chip[1] + chip[3] and chip[1] < tchip[1] + tchip[3]))
+check("theme chip does not overlap the music chip",
+      not (tchip[0] < mchip[0] + mchip[2] and mchip[0] < tchip[0] + tchip[2] and
+           tchip[1] < mchip[1] + mchip[3] and mchip[1] < tchip[1] + tchip[3]))
+
+set_theme("christmas")
+win.game.view.promotion = None
+win._activate("theme")
+check("theme chip switches to Classic", current_theme() == "classic")
+check("classic theme drops the snow timer", win._snow_timer == 0,
+      str(getattr(win, "_snow_timer", "missing")))
+check("classic theme restores the original window title",
+      THEME["window_title"] == "Chess — Obsidian & Ivory", THEME["window_title"])
+win._activate("theme")
+check("theme chip switches back to Christmas", current_theme() == "christmas")
+check("Christmas theme starts the snow timer", bool(win._snow_timer))
+check("Christmas window title names the edition",
+      THEME["window_title"] == "Chess — Christmas Edition", THEME["window_title"])
+win._activate("theme")          # leave the suite on the original look for the next checks
+check("theme toggle round-trips to Classic", current_theme() == "classic")
+set_theme("christmas")
 
 # ---- empty move list names the side that is actually to move ---------------
 from chess_app.ui_sidebar import no_moves_note            # noqa: E402
