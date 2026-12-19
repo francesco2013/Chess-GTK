@@ -1,442 +1,234 @@
-# Chess — Obsidian & Ivory
+<h1 align="center">Chess — Obsidian &amp; Ivory</h1>
 
-A hand-painted chess desktop app for Linux: **GTK4 + Cairo**, pure Python, no
-image assets, no web views. Every pixel of the board, the pieces and the
-interface is drawn programmatically, so it stays razor sharp at any scale.
+<p align="center"><strong>A chess desktop painted in code — GTK 4 and Cairo, a built-in engine, recorded jazz and classical, and an English/Italian interface, all in pure Python.</strong></p>
 
-![Opening position](preview/start.png)
+<p align="center">
+  <img src="docs/media/badge-python-gtk4.svg" alt="Python / GTK4" height="28">
+  &nbsp;
+  <img src="docs/media/badge-cairo-art.svg" alt="Procedural Cairo art" height="28">
+  &nbsp;
+  <img src="docs/media/badge-english-italiano.svg" alt="English / Italiano" height="28">
+  &nbsp;
+  <img src="docs/media/badge-browser-3d.svg" alt="3D browser build" height="28">
+</p>
 
-## Highlights
+<p align="center">
+  <a href="docs/media/hero-start.png">
+    <img src="docs/media/hero-start.png" alt="Chess — Obsidian &amp; Ivory on Linux showing the opening position: a walnut board with obsidian and ivory sculpted pieces, the Chess wordmark, a Club difficulty badge, and the move list." width="100%">
+  </a>
+</p>
 
-- **Sculpted 3D pieces.** Ivory and obsidian Staunton sets built from bezier
-  paths, shaded with a top-light gradient, a specular glint, a core shadow and a
-  contact shadow that widens and fades as a piece is lifted.
-- **Warm walnut board** under one directional light, gold-hairline frame, brass
-  corner pins, bevel highlights and in-frame coordinates.
-- **Complete chess rules.** Legal move generation (castling, en passant,
-  promotion, check/checkmate/stalemate), draw detection (50-move, threefold,
-  insufficient material), SAN notation — verified against the standard *perft*
-  node counts, including Kiwipete (97,862 nodes at depth 3).
-- **Built-in engine.** Iterative-deepening alpha-beta with piece-square tables,
-  MVV-LVA ordering and quiescence search. Three strengths plus two-player mode.
-  Runs on a worker thread; results return through the main loop.
-- **Considered interaction.** Move animation with a lifting arc (king *and* rook
-  on castling), legal-move beads, capture rings, last-move wash, a breathing
-  check halo, promotion picker, undo that never strands the engine, cursor
-  feedback, and keyboard shortcuts.
-- **Recorded jazz and classical, plus Ivory Avenue.** A Music chooser offers
-  Off, Jazz, Classical and the original synthesised Ivory Avenue, with shuffle,
-  Next, an independent remembered volume and visible track credits. Both builds
-  share one folder of ten Ogg recordings under `web/assets/music`.
-- **English or Italian interface.** English stays the default. The language
-  chip in the desktop sidebar (or `L`) and the Language menu in the browser
-  switch every caption, hint and result; the choice is remembered. `--language
-  it` and `?lang=it` start either build in Italian.
+<p align="center">
+  <a href="docs/media/demo.mp4">
+    <img src="docs/media/demo.gif" alt="Animated walkthrough: playing 1.e4 against the Club engine, flipping the board, switching the interface to Italian, opening the Music dialog, selecting Jazz, and closing the dialog." width="900">
+  </a>
+</p>
+<p align="center"><em>Play 1.e4 against the engine, flip the board, switch language, and pick a Jazz track — <a href="docs/media/demo.mp4">watch the 9-second MP4</a>.</em></p>
 
-## Performance
+<p align="center">
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#visual-gallery">Visual gallery</a> ·
+  <a href="#under-the-hood">Under the hood</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#controls">Controls</a> ·
+  <a href="#browser-build">Browser build</a> ·
+  <a href="#good-to-know">Good to know</a>
+</p>
 
-A chess board repaints on every animation frame, so the painting path is built
-around three caches in `cairo_backend.PaintCache`:
+## What It Does
 
-| Cache | Key | Why |
-|---|---|---|
-| `layouts` | (text, size, weight, family) | a Pango layout is expensive to build, trivial to reuse |
-| `sprites` | (piece, size, scale) | each piece rasterises once into an ARGB32 surface, then blits |
-| `surfaces` | (window size, orientation) | backdrop + board wood + coordinates + panel chrome rasterise once per size |
+**Chess — Obsidian & Ivory** is a desktop chess game for Linux written in pure Python. A GTK 4 window hosts a Cairo drawing area, and every visible part of the game — the walnut board, the ivory and obsidian Staunton pieces, the brass frame and coordinates, the sidebar, the promotion picker, and the music dialog — is generated at runtime from vector geometry. There is no web view and no bitmap game art.
 
-Measured with `tools/bench_paint.py` on a 1240x860 window with 32 pieces
-(Cairo ImageSurface, i.e. the real backend):
+The game ships with its own complete rules engine, a three-level computer opponent, undo, SAN move history, an evaluation bar, and a small soundtrack player. The same repository also contains a browser build with a real-time 3D board; it mirrors the rules, engine levels, move list, promotion picker, recorded music and language choice in its own JavaScript implementation.
 
-| Frame | Before | After | |
-|---|---|---|---|
-| opening (static) | 46.0 ms | **2.2 ms** | 21 fps → 450 fps |
-| midgame + selection | 45.3 ms | **2.4 ms** | 22 fps → 413 fps |
-| midgame + animation | 44.4 ms | **2.8 ms** | 22 fps → 353 fps |
+### A board painted in code
 
-That is **~19x faster** and roughly 15% of a 60 fps budget, so animation and the
-check pulse are smooth even on modest hardware. Cache keys include the device
-scale, so HiDPI stays crisp; all caches are bounded and cleared on close.
+- **Sculpted pieces.** Ivory and obsidian Staunton sets are built from Bezier paths in `art.py`, shaded with a top-light gradient, a specular glint, a core shadow, and a contact shadow that widens and fades as a piece is lifted.
+- **A warm playing surface.** A walnut board under one directional light, a gold-hairline frame, brass corner pins, bevel highlights, and in-frame rank and file coordinates.
+- **No bitmap pieces.** The desktop app's board, pieces, and interface are drawn procedurally, so the board scales cleanly with the window; artwork is not loaded from image files at runtime.
+- **Move feedback.** A lifting-arc animation for moves (the king *and* rook on castling), legal-move beads, capture rings, a last-move wash, a breathing check halo, cursor changes, and a promotion picker.
 
-## Install on Ubuntu (easiest)
+### Complete rules, held to perft
 
-**Option 1 — the .deb** (double-click, or one command):
+- **Legal move generation** including castling, en passant, and promotion; check, checkmate, and stalemate detection; SAN notation; and draw detection for the fifty-move rule, threefold repetition, and insufficient material.
+- **Verified against standard perft counts** across six reference positions, including Kiwipete (97,862 nodes at depth 3).
+- **Legible state.** The sidebar names the side to move, explains check and counts legal replies, highlights the last move, shows the move list and evaluation bar, and reports checkmate or a drawn result. The checked king's square pulses red.
+- **A clean undo.** Undo works even while the engine is thinking, and a search that returns after the position changed is discarded rather than applied.
+
+### A built-in engine that stays out of the way
+
+- **Three strengths plus two players.** Casual, Club, and Master use iterative-deepening alpha-beta search with piece-square tables, MVV-LVA move ordering, and quiescence search. The **2P** segment turns the opponent off for two-player play.
+- **Background search.** The engine runs on a worker thread and hands results back through the GLib main loop. It yields the GIL every 64 nodes, and hover-only repaints are deferred while it searches, so the window keeps painting during a long think.
+- **Readable output.** Evaluations appear on the bar, the engine's move is added to the SAN list, and the side panel shows whose turn it is.
+
+### Music, language, and feedback
+
+- **Move cues and a soundtrack.** Moves, captures, castling, checks, promotions, wins, selections, rejects, and undos each have a synthesised cue. The **Now playing** strip opens a Music dialog with **Off**, **Jazz**, **Classical**, and the original synthesised **Ivory Avenue**, plus shuffle, **Next**, an independent 0–100 volume, and track credits.
+- **Recorded music is local.** Ten Ogg recordings live under `web/assets/music` and are shared with the browser build. Metadata and credits come from [`web/assets/music/CREDITS.txt`](web/assets/music/CREDITS.txt); dropping another audio file into either genre folder is picked up on the next launch.
+- **English or Italian.** English is the default. Use the **EN/IT** chip in the sidebar (or `L`) to switch immediately, or start with `--language it`. The choice is remembered. The sidebar, buttons, hints, result card, promotion prompt, music dialog, and move notes all switch.
+- **Optional audio.** Playback backends are detected at runtime; a machine with no audio player still runs the game silently.
+
+### Fast at every size
+
+A single drawing API is painted by two backends: **Cairo** in the GTK window and **Pillow** for offline previews. The `PaintCache` under the Cairo backend keeps three things warm — Pango layouts, piece sprites, and whole-window chrome — so the board repaints quickly during animation and the check pulse, and cache keys include the device scale so HiDPI stays crisp.
+
+## Visual Gallery
+
+| Opening position | White is in check |
+| :---: | :---: |
+| [![Opening position](docs/media/hero-start.png)](docs/media/hero-start.png) | [![Middlegame check](docs/media/middlegame-check.png)](docs/media/middlegame-check.png) |
+| **An opening you can settle into.** The Club engine waits on White beside the board, move list, evaluation bar, soundtrack strip, and difficulty segments. | **Check, with the reason spelled out.** After 1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.c3 Nf6 5.d4 exd4 6.cxd4 Bb4+, the sidebar says White is in check and counts all legal replies; the king's square pulses red. |
+
+| Promotion picker | Italian interface, jazz selected |
+| :---: | :---: |
+| [![Promotion picker](docs/media/promotion.png)](docs/media/promotion.png) | [![Music dialog in Italian](docs/media/music-language.png)](docs/media/music-language.png) |
+| **Promotion is a choice.** A pawn on the seventh rank opens the modal picker — queen, rook, bishop, or knight — with the board dimmed behind it. Loaded FEN positions start with an empty move list by design. | **Due lingue, una partita.** The UI switches to Italian without a restart; the Music dialog shows the selected Jazz source, the current track's composer and performer, and the independent volume control. |
+
+## Under the Hood
+
+```text
+GTK 4 window (app.py)
+  │  input, keyboard, animation pulses, engine dispatch, promotion and music modals
+  ├── ui.py / ui_sidebar.py ── layout and scene painting
+  │        └── art.py ── Bezier piece geometry and palettes
+  │        └── cairo_backend.py ── CairoCanvas + PaintCache
+  └── controller.py ── game state, selection, undo, promotion
+           ├── chesslib.py ── move generation, SAN, results, perft
+           ├── ai.py ── iterative-deepening alpha-beta (worker thread)
+           ├── i18n.py + preferences.py ── English/Italian catalogue and settings
+           └── sound.py + music_library.py ── cues, library scan, playback workers
+```
+
+| Layer | Where it lives | Responsibility |
+| --- | --- | --- |
+| Shell & input | `chess_app/app.py` | GTK 4 window and header bar, click/keyboard handling, animation timer, check pulse, engine thread dispatch, CLI |
+| Layout & painting | `chess_app/ui.py`, `ui_sidebar.py`, `art.py`, `canvas.py`, `cairo_backend.py` | Board geometry, piece definitions, sidebar and modals, backend-neutral Canvas, Cairo renderer and PaintCache |
+| Game state | `chess_app/controller.py` | Selection, legal-move plumbing, move history, undo, promotion, two-player mode, result state |
+| Rules | `chess_app/chesslib.py` | Move generation, castling, en passant, promotion, SAN, check/checkmate/stalemate, draws, perft |
+| Engine | `chess_app/ai.py` | Three search levels, piece-square tables, quiescence, GIL-friendly worker search |
+| Language & prefs | `chess_app/i18n.py`, `preferences.py` | EN/IT catalogue, language switching, persisted settings |
+| Sound & music | `chess_app/sound.py`, `music_library.py` | Cue synthesis, Ivory Avenue render, Ogg library scan, shuffle, playback backends |
+| Browser build | `web/`, `server.py`, `tests_web/` | Three.js 3D board, JavaScript rules/engine ports, stdlib loopback server |
+| Tests | `tests/`, `scripts/run_tests.sh`, `scripts/run_web_tests.sh` | Perft, AI, controller, i18n, GTK input smoke, logging, sound, music; web parity and browser end-to-end suites |
+
+**Tech stack.** Python 3.10+, GTK 4.6+ (verified on GTK 4.18.6), PyGObject 3.50, pycairo 1.27, and Pango. The desktop app has no framework beyond the system GTK stack and no third-party Python packages. The browser build is plain ES modules with vendored Three.js and a Python standard-library HTTP server.
+
+The browser build's presentation layer is separate: its board is a real-time Three.js scene with sculpted meshes, studio lighting, soft shadows and reflections, while the desktop paints the same 2D scene with Cairo. The browser's rules and AI are JavaScript ports in `web/js/chess.js` and `web/js/ai.js`; both rules engines are held to the same six perft reference positions.
+
+## Quick Start
+
+**Prerequisites**
+
+- Ubuntu 22.04+ / Debian 12+ (GTK 4.6+), or another distribution with GTK 4 and Python 3.10+
+- Python packages: `python3-gi`, `python3-gi-cairo`, and `gir1.2-gtk-4.0`
+- Optional music support: `gir1.2-gstreamer-1.0`, `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good` (or `gst-play-1.0` / `ffplay` as a fallback)
 
 ```bash
+sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0
+# optional: recorded jazz and classical through GStreamer
+sudo apt install gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+```
+
+**Run from source**
+
+```bash
+cd /path/to/Chess-GTK
+./scripts/run.sh
+# or launch the same module directly
+/usr/bin/python3 -m chess_app.main
+```
+
+`scripts/run.sh` prefers `/usr/bin/python3`, where Debian and Ubuntu install PyGObject. The demo images and video were captured from this desktop build under X11/Xvfb at 2× scale.
+
+**Build and install the .deb**
+
+```bash
+./scripts/build_deb.sh
 sudo apt install ./dist/chess-obsidian-ivory_1.7.0_all.deb
 ```
 
-> Use **`apt`**, not `dpkg -i`: plain dpkg does not install dependencies and
-> will leave the package half-configured. If that already happened, repair it
-> with `sudo apt-get -f install`.
+Use `apt` rather than `dpkg -i` so dependencies are resolved; plain `dpkg` leaves the package unconfigured until `sudo apt-get -f install`. The package installs the desktop launcher `chess-obsidian-ivory` and the browser launcher `chess-obsidian-ivory-web`. A prebuilt 1.7.0 package may already be present in `dist/`; that directory is git-ignored, so rebuild it if it is missing.
 
-Then launch **Chess — Obsidian & Ivory** from the applications menu, or type
-`chess-obsidian-ivory`. Remove it with `sudo apt remove chess-obsidian-ivory`.
+**Command line**
 
-**Option 2 — run it straight from the source tree** (nothing to install):
+| Option | Effect |
+| --- | --- |
+| `--fen "FEN"` | Start from any position. Capture history is not reconstructed, so the move list starts empty. |
+| `--difficulty` | Computer strength: `casual`, `club`, or `master` |
+| `--mode` | Opponent: `ai` or `human` |
+| `--language` | Interface language: `en` or `it` (English is the default) |
+| `--flip` | Start with Black at the bottom |
+| `--mute` | Start with move cues and music silent |
+| `--debug`, `--trace`, `--log-file PATH`, `--no-log`, `--quiet` | Logging controls; see Good to Know |
 
-```bash
-cd chess-gtk && /usr/bin/python3 -m chess_app.main
-```
-
-That is the exact command the packaged launcher runs, so both routes show the
-identical app; running from source only skips the menu entry and the `PATH`
-launcher the `.deb` installs. The tree needs the GTK packages listed below.
-
-### Requirements
-
-- Ubuntu 22.04+ / Debian 12+ (GTK 4.6+; tested on GTK 4.18)
-- Python 3.10+ with `python3-gi`, `python3-gi-cairo`, `gir1.2-gtk-4.0`
-  (the .deb installs these for you)
-- GStreamer introspection and plugins for recorded jazz/classical:
-  `gir1.2-gstreamer-1.0`, `gstreamer1.0-plugins-base`,
-  `gstreamer1.0-plugins-good` (the .deb depends on these). `gst-play-1.0` or
-  `ffplay` can take over when the GStreamer bindings are absent.
-
-### Troubleshooting
-
-| Symptom | Cause | Fix |
-|---|---|---|
-| `dpkg: dependency problems prevent configuration` | `dpkg -i` does not resolve dependencies | `sudo apt-get -f install` (or reinstall with `sudo apt install ./file.deb`) |
-| Window opens blank, log says `Couldn't find foreign struct converter for 'cairo.Context'` | PyGObject's cairo bridge is missing | `sudo apt install python3-gi-cairo` — the app now detects this and tells you |
-| `chess-obsidian-ivory: command not found` | `~/.local/bin` not on `PATH` | `export PATH="$HOME/.local/bin:$PATH"` |
-| Menu entry missing after a per-user install | desktop database not refreshed | `update-desktop-database ~/.local/share/applications` |
-
-### Command line
-
-```
-chess-obsidian-ivory [--fen FEN] [--difficulty casual|club|master]
-                     [--mode ai|human] [--language en|it] [--flip] [--version]
-```
-
-`--fen` starts from any position, which is handy for reviewing endgames or
-reproducing a bug. Capture history is not reconstructed for a loaded position —
-a composed endgame would otherwise claim pieces were taken that never existed —
-so the player rows stay empty and the material number describes the imbalance.
-`--language it` starts the interface in Italian; without the flag the last
-choice made with the sidebar language chip is used, and English is the default.
-
-## Browser build
-
-The same game also runs in a browser, with the same rules engine, the same
-engine strengths, the same move list, eval bar, animation and promotion picker.
+**Tests**
 
 ```bash
-./scripts/run_web.sh               # serves on http://127.0.0.1:8787 and opens a tab
-./scripts/run_web.sh --port 9000
-./scripts/run_web.sh --no-browser  # headless / scripted use
-
-The server binds **127.0.0.1 only** and makes no outbound connections: there is
-no `--bind` option, so the game is never exposed to the network.
+./scripts/run_tests.sh          # perft, AI, controller, i18n, GTK input, logging, sound, music
+python3 tests/test_perft.py 4   # deeper perft check
 ```
 
-Installed from the .deb, the same thing is `chess-obsidian-ivory-web` (also in
-the applications menu as **Chess — Obsidian & Ivory (Web)**). Launching it again
-reopens the tab on the server that is already running instead of starting a
-second one.
-
-There is no framework to install: `server.py` is a standard-library HTTP server
-and the client is plain ES modules. Nothing is fetched from the network, so the
-app works fully offline.
-
-### How the two builds relate
-
-The browser build is **3D**: the board is a real-time Three.js scene with
-sculpted pieces, studio lighting, soft shadows and reflections, instead of the
-desktop build's hand-painted Cairo artwork. The rules engine, AI, sound and
-game flow are still the shared, tested code — only the presentation layer
-diverged.
-
-| Layer | Desktop | Browser |
-|---|---|---|
-| Rules / engine | `chess_app/chesslib.py`, `ai.py` | `web/js/chess.js`, `ai.js` (port) |
-| Scene / artwork | `ui.py`, `art.py` (Cairo) | `web/js/scene3d.js` + `web/assets/pieces.glb` (Three.js) |
-| Audio | synthesised cues and Ivory Avenue; GStreamer/ffplay for the shared recordings | `web/js/audio.js` (Web Audio cues and Ivory Avenue; HTML audio for the shared recordings) |
-| Shell | GTK 4 window | `index.html` + `server.py` |
-
-The piece models are generated from a lathe/silhouette script,
-`tools/build_pieces.py`, which needs Blender (headless) and writes
-`web/assets/pieces.glb`. Re-run it after changing the profiles:
-`blender --background --python tools/build_pieces.py`.
-
-Both rules engines are held to one standard: the same six perft reference
-positions must produce identical node counts, in Python and in JavaScript.
-
-### Testing the web build
+The desktop suites are standalone Python scripts — no test framework is required — and all eight currently pass. The browser suites are separate:
 
 ```bash
-./scripts/run_web_tests.sh          # perft (depth 3), engine tactics, music/server, browser end-to-end
-./scripts/run_web_tests.sh 4        # deeper perft
+./scripts/run_web_tests.sh      # perft parity (depth 3), engine, language, music/server, browser e2e
+./scripts/run_web_tests.sh 4    # deeper perft
 ```
 
-The end-to-end suite drives a real headless Chromium over the DevTools protocol
-with trusted mouse events — selecting pieces, playing moves, waiting for the
-engine's reply, undoing, flipping, promoting, and asserting the check, mate and
-stalemate states — then checks that a HiDPI viewport still lays out and that no
-console errors were raised. `?probe=1` prints a pixel census so a headless run
-can prove the canvas was actually painted. The music suite checks the shared
-library scan, choice switching, persistence, the first-gesture rule, relative
-media URLs, and the server's `audio/ogg` MIME type and byte-range responses.
-
-### Phones and tablets
-
-The 3D scene fills the viewport and the control panel docks beside it on wide
-screens; below 900 px the panel stacks underneath the board. Controls adapt to
-the pointer:
-
-- **Drag & drop** moves your pieces (a piece lifts, follows the pointer and
-  snaps back on an illegal target); **tap** selects and shows the legal-move
-  markers.
-- **Orbit** with left-drag on empty board space or the right button, **zoom**
-  with the wheel or a pinch, **reset view** with the View button or `R`.
-- Touch has no hover state, and `viewport-fit=cover` plus
-  `env(safe-area-inset-*)` keep the scene clear of notches; rotation triggers a
-  relayout through a ResizeObserver.
-
-### Dev URLs
-
-| Query | Effect |
-|---|---|
-| `?fen=<FEN>` | start from a position |
-| `?difficulty=casual\|club\|master\|human` | strength, or two-player |
-| `?flip=1` | black at the bottom |
-| `?lang=en\|it` | interface language (remembered) |
-| `?moves=e2e4,e7e5` | replay moves on load |
-| `?probe=1` | log a pixel census after each paint |
-
-## Sound
-
-Move cues, the Ivory Avenue tune and the recorded jazz/classical library are
-three separate audio layers. The recordings are part of the repository and
-the installed `.deb`; nothing is downloaded at runtime.
-
-### Music
-
-The **Now playing** strip (under the wordmark on desktop, under the controls in
-the browser) opens the Music dialog. It offers **Off**, **Jazz**, **Classical**
-and **Ivory Avenue**; the Music chip remains a quick mute/unmute. The choice
-and its 0–100 volume are independent of the move cues and remembered between
-runs. On first use a fresh store selects Ivory Avenue, and an old on/off
-`music` setting is migrated (off → Off, on → Ivory Avenue).
-
-Jazz and Classical scan `web/assets/music/jazz` and
-`web/assets/music/classical` (sorted, only `.ogg`, `.oga`, `.mp3` and `.flac`),
-shuffle each pass without letting the first track repeat the last one, advance
-automatically at end of track, and expose a **Next** button. The current
-title, composer and performer come from
-[`web/assets/music/CREDITS.txt`](web/assets/music/CREDITS.txt); the dialog's
-**Music credits** entry opens that file on both builds. Dropping a new audio
-file into either genre folder needs no code change — it is picked up the next
-time the desktop app starts or the browser page loads.
-
-- **Desktop** — Ivory Avenue is still synthesised once into
-  `~/.local/state/chess-obsidian-ivory/sounds/music-jazz.wav` (22.05 kHz
-  mono) in the background. Both that file and the recordings are played by a
-  background worker with end-of-track detection, stop and volume: GStreamer
-  via `gi` is preferred, then `gst-play-1.0`, then `ffplay`. On GStreamer the
-  volume changes live; a missing backend leaves music silent and logs a line
-  rather than failing. `music_choice`, `music_volume` (and the legacy `music`
-  flag) live in `settings.json` alongside the cue preference.
-- **Browser** — cues and Ivory Avenue use the Web Audio API; jazz and classical
-  use one `HTMLAudioElement` at a time, loaded from relative URLs. The
-  `server.py` endpoint `api/music` is generated by scanning the two folders
-  and carries the credits metadata; audio files are served with matching MIME
-  types and byte-range support. Nothing sounds before the first click, tap or
-  key press, and a saved on-mode starts on that gesture.
-
-`--mute` starts both the move cues and the music silent on the desktop. The
-`M` key toggles the cues, not the music.
-
-### Language
-
-English is the default for both builds. The desktop sidebar has an `EN`/`IT`
-language chip next to the sound and music chips (or press `L`); the browser has
-a Language menu under the toggles. Switching language immediately relabels the
-sidebar, buttons, hints, status, result card, promotion prompt, music dialog
-and available move notes. The browser remembers the choice in localStorage
-(`chess.language`), the desktop in `settings.json` (`language`). The
-`--language en|it` flag and `?lang=en|it` query parameter override the stored
-choice for that launch.
-
-### Move cues
-
-- **Desktop** — cues are synthesised once into 44.1 kHz mono WAVs under
-  `~/.local/state/chess-obsidian-ivory/sounds/` and handed to whichever player
-  is installed (`paplay`, `pw-play`, `aplay`, `ffplay` or `play`). Playback runs
-  in a short-lived subprocess, so a move never waits for audio. If no player is
-  found the game runs silently and the debug log says so — sound is never a
-  hard dependency. Toggle with the speaker chip in the sidebar or the `M` key;
-  the choice is remembered in `settings.json` as `sound`.
-- **Browser** — the same cues are synthesised live with the Web Audio API, so
-  they start on the first tap or click (browsers require a gesture). Toggle
-  with the speaker chip.
-
-| Cue | When |
-|---|---|
-| move / capture / castle | a piece is set down, taken, or the king castles |
-| check | the move gives check (takes precedence over capture) |
-| promote | a pawn is promoted |
-| win / draw | checkmate, or any drawn result |
-| select / reject / undo | picking a piece up, a move that cannot be played, undo |
-
-## Touch feedback
-
-On phones and tablets a tap gets a response even before the move resolves:
-
-- the touched square **flashes** for 150 ms (this is the feedback that always
-  works — iOS Safari has no Vibration API);
-- **haptics** on Android, with patterns per event: a short tick for selecting, a
-  firmer buzz for a capture, a triple pulse for check, longer for a win;
-- buttons show a pressed state, and the vibrate chip hides itself on platforms
-  that cannot vibrate.
-
-## Debug logging
-
-Verbose logging is **on by default** — every click, key press, move, engine
-search and error goes to:
-
-```
-~/.local/state/chess-obsidian-ivory/debug.log
-```
-
-The file opens with a banner (OS, Python, GTK/Pango/cairo versions, display
-backend, renderer, DPI, fonts, argv) so a single file is enough to diagnose a
-problem. Rotates at 4 MB, one backup (`debug.log.1`).
-
-```bash
-chess-obsidian-ivory                 # normal: DEBUG to file + stderr
-chess-obsidian-ivory --trace         # + mouse motion and per-frame draws
-chess-obsidian-ivory --log-file ~/chess.log
-chess-obsidian-ivory --no-log        # file off, console only
-chess-obsidian-ivory --quiet         # file only, no console
-CHESS_LOG=info chess-obsidian-ivory  # level via environment
-```
-
-Sample lines:
-
-```
-INFO  controller.play:167   move 1. e4   e2→e4
-INFO  ai.choose_move:242    search level=club max_depth=3 reached=3 nodes=2195
-                            aborted=False 297 ms → b8c6  «engine»
-INFO  app._ai_done:518      engine: play b8c6 after 297 ms
-DEBUG app._on_press:271     press  x=469 y=675 → button=None square=e2
-WARNING app._on_draw:179    slow frame 37.2 ms (draw #13)
-CRITICAL debug_log.hook:187 UNCAUGHT EXCEPTION in main thread + traceback
-```
-
-Uncaught exceptions (main thread *and* worker threads) are logged with full
-tracebacks and GTK/GLib warnings are captured too, so nothing is silent.
-
-## When you are in check
-
-Being in check used to be invisible: every piece except the king is immobile,
-so clicking around looks like the game has frozen. The sidebar now states it
-outright —
-
-> **White is in check**
-> 3 legal replies — the king must move
-
-— and clicking a piece that cannot answer the check replaces the subtitle with a
-plain-language reason (*"The pawn can't help — you're in check."*) for a few
-seconds. The checked king's square also pulses red.
-
-## Performance under load
-
-The engine runs on a worker thread in the same process, so it competes for the
-GIL. Two measures keep the window responsive:
-
-- the search hands the GIL back every 64 nodes (`time.sleep(0)`), which cut the
-  worst paint latency from 362 ms to 272 ms at no measurable cost to search speed;
-- repaints that would only redraw a hover highlight are **deferred while the
-  engine is thinking**, so no frame is painted during a search at all.
-
-Measured with the local contention benchmark (1536x830, HiDPI scale 2):
-
-| Situation | Frame cost |
-|---|---|
-| idle | 8.3 ms |
-| engine searching, before | 378 ms |
-| engine searching, after (yield + deferral) | 0 frames painted |
+The browser end-to-end suite drives a real headless Chromium over the DevTools protocol and is skipped when no Chromium is installed (set `CHROMIUM=/path/to/chromium` to choose one); the music and library checks need Node.js.
 
 ## Controls
 
 | Action | Input |
-|---|---|
-| Select / move | left click |
+| --- | --- |
+| Select / move | Left click |
 | Deselect | `Esc`, or click the piece again |
 | New game | **New game** button, or `N` |
-| Undo | **Undo** button, or `U` (works even while the engine thinks) |
+| Undo | **Undo** button, or `U` (works while the engine thinks) |
 | Flip board | **Flip** button, or `F` |
-| Language | sidebar **EN/IT** chip, or `L` (browser: **Language** menu) |
+| Language | **EN/IT** chip in the sidebar, or `L` |
 | Strength | **Casual / Club / Master** segments |
 | Two-player | **2P** segment |
-| Music on/off | **Music** chip |
+| Music mute/unmute | **Music** chip |
 | Choose Off / Jazz / Classical / Ivory Avenue | **Now playing** strip → Music dialog |
 | Next recording | **Next** in the Music dialog |
-| Music volume | slider in the Music dialog (independent of move cues) |
+| Music volume | Slider in the Music dialog |
+| Move cues on/off | Speaker chip, or `M` |
 
-## Layout
+The browser build adds drag-and-drop moves, orbit, wheel/pinch zoom, and touch feedback; its controls are described below.
 
-```
-chess_app/
-  chesslib.py      rules: movegen, legal moves, SAN, results, perft
-  ai.py            alpha-beta search, evaluation, difficulty levels
-  controller.py    game state machine — no GTK, fully unit-testable
-  i18n.py          English/Italian catalogue, language lookup and interpolation
-  preferences.py   shared settings.json reader/writer
-  art.py           piece geometry (bezier paths) + ivory/obsidian palettes
-  canvas.py        backend-neutral Canvas + Pillow backend (offline renders)
-  cairo_backend.py Cairo backend + PaintCache (layouts/sprites/surfaces)
-  ui.py            layout, board layers (static / overlays / pieces)
-  ui_sidebar.py    sidebar (static chrome / dynamic content), promotion modal
-  app.py           GTK4 shell: window, input, animation, pulse, threading, CLI
-  music_library.py recordings scan, credits, shuffle playlist, playback backends
-tests/
-  test_perft.py       perft node counts (engine correctness)
-  test_ai.py          tactics, legality, latency, self-play
-  test_controller.py  selection, undo, promotion, 2P, mate/stalemate, castling
-  test_i18n.py        English/Italian strings, switching, persistence
-  test_app_smoke.py   GTK input logic driven through a stubbed `gi`
-  test_music.py       library scan, credits, shuffle, settings, playback worker
-  test_sound.py       cue synthesis and the generated Ivory Avenue tune
-scripts/
-  run.sh              launch the desktop app
-  build_deb.sh        build dist/chess-obsidian-ivory_<ver>_all.deb
-  run_web.sh          serve the browser build on loopback
-  run_tests.sh        desktop suites
-  run_web_tests.sh    rules, engine, music/server and browser suites
-web/
-  index.html, style.css
-  js/                 chess.js, ai.js, app.js, worker.js, audio.js, scene3d.js, i18n.js
-  js/vendor/          three.js + GLTFLoader + RoomEnvironment (vendored)
-  assets/pieces.glb   generated by tools/build_pieces.py (Blender)
-  assets/music/       the shared jazz/classical Ogg library plus CREDITS.txt
-```
+## Browser Build
 
-Developer-only helpers (benchmarks, headless screenshot harnesses, the artwork
-exporter, icon generation) are kept locally and are deliberately **not tracked**:
-they are not needed to build or run either app.
-
-The idea that makes this testable off-screen: **one drawing API, two backends**.
-`paint_app()` is written once against `Canvas`; `CairoCanvas` is what GTK paints
-with, `PillowCanvas` renders the identical scene to a PNG. Screenshots in the
-local `preview/` folder are Pillow renders or real GTK windows captured under
-Xvfb; like `tools/`, that folder is not tracked.
-
-## Tests
+The same game runs in a browser, with the same rules, engine strengths, move list, evaluation bar, promotion picker, recorded music, and English/Italian interface.
 
 ```bash
-./scripts/run_tests.sh                 # all desktop suites
-python3 tests/test_perft.py 4          # deeper perft
+./scripts/run_web.sh --no-browser        # http://127.0.0.1:8787/
+./scripts/run_web.sh --no-browser --port 9000
 ```
 
-## Verified on
+Installed from the .deb, the same thing is `chess-obsidian-ivory-web` (menu entry **Chess — Obsidian & Ivory (Web)**). The server binds **127.0.0.1 only**; there is no `--bind` option and it makes no outbound connections, so the game is not exposed to the network. Nothing is fetched at runtime: the Three.js scene, generated piece models, Ogg recordings, and ES modules are all local.
 
-- **GTK 4.18.6 / PyGObject 3.50 / pycairo 1.27**, Cairo renderer under Xvfb:
-  window opens, clicks select and move, engine replies, animation, promotion
-  modal, check pulse, resize. See `preview/live_*.png`.
-- Perft to depth 4; app logic by the headless suites.
-- Not yet exercised: Wayland, fractional HiDPI scaling, and touch input.
+The board is a 3D Three.js scene with soft shadows and reflections; on wide screens the control panel docks beside it and below 900 px it stacks underneath. Drag a piece to move it, or tap to select. Orbit with left-drag on empty board space or the right button, zoom with the wheel or a pinch, and reset the view with **Reset view** or `R`; touch taps flash the square and trigger haptics where the platform supports them. The browser uses a Web Worker for the engine. Early browser checks can use the documented query parameters:
+
+| Query | Effect |
+| --- | --- |
+| `?fen=<FEN>` | Start from a position |
+| `?difficulty=` | `casual`, `club`, `master`, or `human` |
+| `?flip=1` | Black at the bottom |
+| `?lang=` | `en` or `it` (remembered) |
+| `?moves=e2e4,e7e5` | Replay moves on load |
+| `?probe=1` | Log a pixel census after each paint |
+
+## Good to Know
+
+- **Audio is optional.** Move cues are synthesised once into 44.1 kHz mono WAVs and played by whichever of `paplay`, `pw-play`, `aplay`, `ffplay`, or `play` is available. Music prefers GStreamer through `gi`, then `gst-play-1.0`, then `ffplay`; volume changes live on GStreamer. If no backend exists, the game runs silently and the debug log records why.
+- **State and logs live under your account.** Preferences (`settings.json`), the debug log (`debug.log`, rotating at 4 MB with one backup), and generated sound files live in `~/.local/state/chess-obsidian-ivory/`. Logging is verbose by default; use `--no-log`, `--quiet`, `--log-file ~/chess.log`, `--trace`, or `CHESS_LOG=info` to change it.
+- **FEN positions are positions, not games.** `--fen` loads the board and side to move; it deliberately does not invent capture history or move list entries. The material number still describes the imbalance.
+- **Checked on X11, not everywhere.** The desktop app has been verified on X11 (including Xvfb at 2× scale) with GTK 4.18.6, PyGObject 3.50, and pycairo 1.27; Wayland, fractional HiDPI scaling, and touch input have not been exercised.
+- **Missing the Cairo bridge is diagnosed.** A blank window with `Couldn't find foreign struct converter for 'cairo.Context'` means `python3-gi-cairo` is missing; the app checks for this at startup and prints the package names instead of leaving a blank window.
+- **Where the screenshots come from.** `docs/media/` holds the tracked screenshots and demo; they are captured from the real desktop app. The `preview/` and `tools/` folders are local-only, git-ignored development helpers.
+- **Music credits.** The recordings are part of the repository and the installed package; metadata and performer credits live in [`web/assets/music/CREDITS.txt`](web/assets/music/CREDITS.txt), and the Music dialog's **Music credits** action opens that file.
 
 ## License
 
-MIT — do whatever you like.
+MIT.
